@@ -944,6 +944,46 @@ td select[data-rf-aplica] { margin-left: 6px; font-size: 12px; padding: 2px 4px;
 .recuperar .fila-flex { gap: 8px; flex-wrap: wrap; }
 .velo-pestana { z-index: 9999; }
 
+/* ===== v3.10 · Mapas de procesos (SIGO-F-011) ===== */
+.mp-pasos { text-align: left; max-width: 640px; margin: 10px auto 14px; padding-left: 1.3rem; }
+.mp-pasos li { margin-bottom: 6px; }
+.mp-proc { margin-bottom: 14px; border-left: 4px solid var(--rojo); }
+.mp-proc-cab { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 10px; }
+.mp-n { flex: none; width: 30px; height: 30px; border-radius: 50%; background: var(--navy); color: #fff; display: grid; place-items: center; font: 700 14px var(--display); margin-bottom: 4px; }
+.mp-nom { flex: 1 1 260px; min-width: 200px; margin: 0; }
+.mp-nom input { font-weight: 600; }
+.mp-proc-acc { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.mp-act { border: 1px solid var(--linea); border-radius: var(--radio-sm); padding: 10px 12px; margin: 0 0 10px 18px; background: var(--suave); }
+.mp-act-cab { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 8px; }
+.mp-tabla input:not([type=checkbox]), .mp-tabla select { width: 100%; min-width: 120px; padding: 6px 8px; border: 1px solid var(--borde); border-radius: 8px; font: inherit; font-size: 13px; background: #fff; }
+.mp-tabla td { vertical-align: top; }
+.mp-tabla .mp-num, .mp-edad .mp-num { width: 74px; min-width: 64px; text-align: right; }
+.mp-edad input:not(.mp-num) { width: 100%; padding: 6px 8px; border: 1px solid var(--borde); border-radius: 8px; font: inherit; }
+.mp-edad .mp-num { padding: 6px 8px; border: 1px solid var(--borde); border-radius: 8px; font: inherit; }
+.mp-cargos { min-width: 300px; }
+.mp-tc { display: flex; gap: 4px; align-items: center; margin-bottom: 4px; }
+.mp-tc select { flex: 1; min-width: 150px; }
+.mp-tc .mp-num { width: 64px; min-width: 56px; flex: none; }
+.mp-firma h3 { margin-top: 0; font-size: 15px; }
+.mp-obj .fila-flex { gap: 6px; }
+.mp-obj input { flex: 1; }
+.mp-lista { margin: 4px 0 12px; padding-left: 1.2rem; }
+.mp-lista li { margin-bottom: 3px; }
+.mp-det { border: 1px solid var(--linea); border-radius: 8px; padding: 6px 10px; margin-bottom: 8px; }
+.mp-det > summary { cursor: pointer; padding: 2px 0; }
+.mp-it { display: flex; gap: 8px; align-items: flex-start; padding: 4px 0; border-top: 1px solid var(--linea); }
+.mp-aviso { display: flex; gap: 6px; align-items: center; margin: 4px 0 10px; }
+.mp-aviso .icono { width: 16px; height: 16px; flex: none; }
+@media (max-width: 720px) {
+  .mp-act { margin-left: 0; }
+  .mp-cargos { min-width: 240px; }
+}
+.mp-tabla .mp-tc input.mp-num, .mp-tabla td > input.mp-num, .mp-edad td > input.mp-num { width: 70px; min-width: 60px; flex: none; }
+.mp-tabla td:first-child { min-width: 240px; }
+.mp-tabla td:nth-child(2) { width: 130px; }
+.mp-tabla .mp-tc select { min-width: 170px; }
+.mp-tabla td.peq .chip { white-space: nowrap; }
+
 </style>
 </head>
 <body>
@@ -3355,7 +3395,7 @@ const EXP = (() => {
     return XL.writeWorkbook([sh], { title: 'Consolidado MIPER ICV' });
   }
 
-  return { libroMiper, libroConsolidado, fechaCL };
+  return { libroMiper, libroConsolidado, fechaCL, ponerLogo, S };
 })();
 
 /* ============================================================
@@ -3611,7 +3651,7 @@ ${h('Heading3', 'heading 3', 20, GRIS, 140, 2)}
    ============================================================ */
 (() => {
   'use strict';
-  const VERSION_APP = '3.9.1';
+  const VERSION_APP = '3.10';
 
   // ---------------- estado ----------------
   const st = {
@@ -3626,6 +3666,7 @@ ${h('Heading3', 'heading 3', 20, GRIS, 140, 2)}
     irl: { puestos: [] }, // módulo IRL
     casos: [], // módulo Investigación
     obs: [], // observaciones de terreno (v3.8)
+    mapas: [], // mapas de procesos SIGO-F-011 (v3.10)
   };
   // Registro de módulos: vistas por ruta, acciones por data-a, manejadores de input/change
   const vistas = {}, acciones = {}, oyentes = { input: [], change: [] };
@@ -3693,6 +3734,7 @@ ${h('Heading3', 'heading 3', 20, GRIS, 140, 2)}
     st.irl = d && d.irl && Array.isArray(d.irl.puestos) ? d.irl : { puestos: [] };
     st.casos = d && Array.isArray(d.casos) ? d.casos : [];
     st.obs = d && Array.isArray(d.obs) ? d.obs : [];
+    st.mapas = d && Array.isArray(d.mapas) ? d.mapas : [];
   }
   async function recargarDesdeBase() {
     const [d, rev] = await Promise.all([DB.leer('datos'), DB.leer('rev')]);
@@ -3883,7 +3925,7 @@ ${h('Heading3', 'heading 3', 20, GRIS, 140, 2)}
   };
   const fmtFechaHora = (x) => new Date(x).toLocaleString('es-CL', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
   function datosRespaldo() {
-    return { app: 'plataforma-sst-icv', version: VERSION_APP, exportado: new Date().toISOString(), usuario: st.usuario, catalogo: st.catalogo, matrices: st.matrices, irl: st.irl, casos: st.casos, obs: st.obs };
+    return { app: 'plataforma-sst-icv', version: VERSION_APP, exportado: new Date().toISOString(), usuario: st.usuario, catalogo: st.catalogo, matrices: st.matrices, irl: st.irl, casos: st.casos, obs: st.obs, mapas: st.mapas };
   }
   // Solo se actualiza la línea de estado (no se redibuja la vista: no se pierde el foco ni lo escrito)
   function pintarAuto() {
@@ -3914,7 +3956,7 @@ ${h('Heading3', 'heading 3', 20, GRIS, 140, 2)}
         }
         const rev = PESTANA + ':' + Date.now();
         await DB.escribirVarios({ datos: {
-          catalogo: st.catalogo, matrices: st.matrices, irl: st.irl, casos: st.casos, obs: st.obs, usuario: st.usuario, ultimoRespaldo: st.ultimoRespaldo, guardado: new Date().toISOString(),
+          catalogo: st.catalogo, matrices: st.matrices, irl: st.irl, casos: st.casos, obs: st.obs, mapas: st.mapas, usuario: st.usuario, ultimoRespaldo: st.ultimoRespaldo, guardado: new Date().toISOString(),
         }, rev });
         revConocida = rev;
         marcaGuardado(true);
@@ -4035,6 +4077,7 @@ ${h('Heading3', 'heading 3', 20, GRIS, 140, 2)}
   // Íconos de línea (mismo estilo de la demo)
   const IC = {
     inicio: '<path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/>',
+    mapa: '<rect x="3" y="3" width="7" height="5" rx="1"/><rect x="14" y="9.5" width="7" height="5" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/><path d="M6.5 8v8M10 5.5h4.5a1 1 0 0 1 1 1v3"/>',
     panel: '<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>',
     tabla: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 9v11"/>',
     buscar: '<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4-4"/>',
@@ -4211,7 +4254,7 @@ ${h('Heading3', 'heading 3', 20, GRIS, 140, 2)}
   // menú lateral plegable, barra superior con el selector entre herramientas y contenido.
   const HERR = {
     miper: { nombre: 'MIPER', sub: 'Matriz de peligros y riesgos', inicio: 'panel',
-      items: [['panel', 'panel', 'Panel', 'Indicadores y mapa RF'], ['matrices', 'tabla', 'Matrices', 'Borradores y revisiones'], ['biblioteca', 'buscar', 'Biblioteca de peligros', 'Cómo evaluó ICV cada peligro'], ['rf', 'escudo', 'Riesgos de Fatalidad', 'RF Codelco, controles y línea base'], ['protocolos', 'libro', 'Protocolos MINSAL', 'Higiene, TME y psicosocial'], ['catalogo', 'info', 'Catálogo SIGO-F-006', 'Códigos de riesgo y niveles']] },
+      items: [['panel', 'panel', 'Panel', 'Indicadores y mapa RF'], ['mapas', 'mapa', 'Mapas de procesos', 'Procesos, tareas y cargos'], ['matrices', 'tabla', 'Matrices', 'Borradores y revisiones'], ['biblioteca', 'buscar', 'Biblioteca de peligros', 'Cómo evaluó ICV cada peligro'], ['rf', 'escudo', 'Riesgos de Fatalidad', 'RF Codelco, controles y línea base'], ['protocolos', 'libro', 'Protocolos MINSAL', 'Higiene, TME y psicosocial'], ['catalogo', 'info', 'Catálogo SIGO-F-006', 'Códigos de riesgo y niveles']] },
     irl: { nombre: 'IRL', sub: 'Información de riesgos laborales', inicio: 'irl',
       items: [['irl', 'persona', 'Puestos de trabajo', 'IRL por puesto y revisiones'], ['irl-entregas', 'firma', 'Entregas y nómina', 'Vigencia de entregas']] },
     inv: { nombre: 'Investigación', sub: 'Investigación de accidentes', inicio: 'casos',
@@ -4219,9 +4262,9 @@ ${h('Heading3', 'heading 3', 20, GRIS, 140, 2)}
     general: { nombre: 'Ajustes', sub: 'Respaldo y ajustes', inicio: 'ajustes',
       items: [['ajustes', 'engranaje', 'Respaldo y ajustes', 'Datos de este navegador']] },
   };
-  const VISTA_HERR = { protocolos: 'miper', panel: 'miper', matrices: 'miper', m: 'miper', biblioteca: 'miper', catalogo: 'miper', rf: 'miper', 'rf-lb': 'miper', irl: 'irl', 'irl-p': 'irl', 'irl-entregas': 'irl', 'irl-nomina': 'irl', casos: 'inv', caso: 'inv', seguimiento: 'inv', ajustes: 'general' };
+  const VISTA_HERR = { mapas: 'miper', mapa: 'miper', protocolos: 'miper', panel: 'miper', matrices: 'miper', m: 'miper', biblioteca: 'miper', catalogo: 'miper', rf: 'miper', 'rf-lb': 'miper', irl: 'irl', 'irl-p': 'irl', 'irl-entregas': 'irl', 'irl-nomina': 'irl', casos: 'inv', caso: 'inv', seguimiento: 'inv', ajustes: 'general' };
   // Qué entrada del menú queda activa para cada vista interna
-  const ACTIVO = { m: 'matrices', 'irl-p': 'irl', 'irl-nomina': 'irl-entregas', caso: 'casos', 'rf-lb': 'rf' };
+  const ACTIVO = { mapa: 'mapas', m: 'matrices', 'irl-p': 'irl', 'irl-nomina': 'irl-entregas', caso: 'casos', 'rf-lb': 'rf' };
   // Los listados de indicadores (#/lista/<clave>) pertenecen a la herramienta de su prefijo
   function herramientaDe(r) {
     if (r.vista !== 'lista') return VISTA_HERR[r.vista];
@@ -4399,7 +4442,7 @@ ${h('Heading3', 'heading 3', 20, GRIS, 140, 2)}
   const vBienvenidaMiper = () => vBienvenida();
 
   // v3.9 · Navegador sin datos: explica por qué no aparecen MIPER cargadas en otro lado y cómo recuperarlas
-  const sinDatos = () => !st.matrices.length && !st.irl.puestos.length && !st.casos.length && !(st.obs || []).length;
+  const sinDatos = () => !st.matrices.length && !st.irl.puestos.length && !st.casos.length && !(st.obs || []).length && !(st.mapas || []).length;
   function tarjetaRecuperar() {
     if (!sinDatos()) return '';
     return `<div class="tarjeta recuperar" role="note">
@@ -4507,10 +4550,11 @@ ${h('Heading3', 'heading 3', 20, GRIS, 140, 2)}
         <select data-filtro="nivel"><option value="">Cualquier nivel</option><option value="4" ${F.nivel === '4' ? 'selected' : ''}>Intolerable / nivel 4</option><option value="3" ${F.nivel === '3' ? 'selected' : ''}>Importante o más</option><option value="2" ${F.nivel === '2' ? 'selected' : ''}>Moderado o más</option></select>
         <select data-filtro="rc"><option value="">Todos los RF</option>${rcs.map((x) => `<option value="${x}" ${F.rc === x ? 'selected' : ''}>${esc(RF.etiqueta(x))} ${esc(CAT.nombreRC(st.catalogo, x).slice(0, 40))}</option>`).join('')}</select>
         <button class="btn chico" data-a="expandir" data-id="${m.id}">Desplegar todo</button><button class="btn chico" data-a="contraer">Contraer</button>
+        ${ed && st.mapas.length ? `<button class="btn" data-a="tareas-del-mapa" data-id="${m.id}">${icono('mapa')}Tareas del mapa</button>` : ''}
         ${ed ? `<button class="btn prim" data-a="nueva-tarea" data-id="${m.id}">＋ Tarea</button>` : ''}
-      </div>`;
+      </div>${typeof MAP !== 'undefined' ? MAP.avisoMatriz(m) : ''}`;
     if (!m.tareas.length) {
-      return html + `<div class="tarjeta vacio"><b>La matriz no tiene tareas</b>${ed ? 'Agrega la primera tarea del proceso: Atalaya y ChileSST la proponen con IA; aquí la defines tú y después te sugerimos peligros desde nuestras MIPER.<br><br><button class="btn prim" data-a="nueva-tarea" data-id="' + m.id + '">＋ Agregar tarea</button>' : ''}</div>`;
+      return html + `<div class="tarjeta vacio"><b>La matriz no tiene tareas</b>${ed ? (st.mapas.length ? 'Trae las tareas desde el mapa de procesos (proceso, actividad, tarea, cargo y cantidad de trabajadores) o agrega una a mano. Después te sugerimos peligros desde nuestras MIPER.<br><br><button class="btn prim" data-a="tareas-del-mapa" data-id="' + m.id + '">' + icono('mapa') + 'Traer tareas del mapa</button> <button class="btn" data-a="nueva-tarea" data-id="' + m.id + '">＋ Agregar tarea a mano</button>' : 'Lo ordenado es partir por el <a href="#/mapas">mapa de procesos</a> (SIGO-F-011) y traer de ahí las tareas. También puedes agregar la primera tarea a mano; después te sugerimos peligros desde nuestras MIPER.<br><br><a class="btn prim" href="#/mapas">' + icono('mapa') + 'Ir a mapas de procesos</a> <button class="btn" data-a="nueva-tarea" data-id="' + m.id + '">＋ Agregar tarea a mano</button>') : ''}</div>`;
     }
     let mostradas = 0;
     for (const t of m.tareas) {
@@ -4963,7 +5007,9 @@ ${h('Heading3', 'heading 3', 20, GRIS, 140, 2)}
   async function editarTarea(m, t) {
     const nueva = !t;
     t = t || { id: MOD.uid(), proceso: '', actividad: '', tarea: '', puesto: '', cantidad: '', rutinaria: true };
-    const uniq = (k) => [...new Set(st.matrices.flatMap((x) => x.tareas.map((y) => y[k])).filter(Boolean))].slice(0, 200);
+    // v3.10: si hay mapa de procesos, las sugerencias salen del mapa (ordenadas); si no, de las MIPER cargadas
+    const sm = typeof MAP !== 'undefined' ? MAP.sugerencias(m) : null;
+    const uniq = (k) => (sm ? sm[k] : [...new Set(st.matrices.flatMap((x) => x.tareas.map((y) => y[k])).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es')).slice(0, 200));
     const dl = (id, vals) => `<datalist id="${id}">${vals.map((v) => `<option value="${esc(v)}">`).join('')}</datalist>`;
     const prev = m.tareas[m.tareas.length - 1] || {};
     const r = await modal({
@@ -4971,11 +5017,12 @@ ${h('Heading3', 'heading 3', 20, GRIS, 140, 2)}
       html: `<div class="rejilla" style="gap:10px">
         <div class="campo"><label>Proceso</label><input data-campo-modal="proceso" list="dl-proc" value="${esc(t.proceso || (nueva ? prev.proceso || '' : ''))}"></div>
         <div class="campo"><label>Actividad / trabajo</label><input data-campo-modal="actividad" list="dl-act" value="${esc(t.actividad || (nueva ? prev.actividad || '' : ''))}"></div>
-        <div class="campo"><label>Tarea *</label><input data-campo-modal="tarea" value="${esc(t.tarea)}" placeholder="Ej.: Trabajos en pendientes pronunciadas"></div>
+        <div class="campo"><label>Tarea *</label><input data-campo-modal="tarea" ${sm ? 'list="dl-tar"' : ''} value="${esc(t.tarea)}" placeholder="Ej.: Trabajos en pendientes pronunciadas"></div>
         <div class="rejilla r2"><div class="campo"><label>Puesto de trabajo (cargo)</label><input data-campo-modal="puesto" list="dl-pue" value="${esc(t.puesto || (nueva ? prev.puesto || '' : ''))}"></div>
         <div class="campo"><label>Cantidad de trabajadores</label><input data-campo-modal="cantidad" type="number" min="0" value="${esc(t.cantidad || (nueva ? prev.cantidad || '' : ''))}"></div></div>
         <label class="chk"><input type="checkbox" data-campo-modal="noRutinaria" ${t.rutinaria === false ? 'checked' : ''}> Tarea no rutinaria (ocasional, de emergencia o especial)</label>
-        <span class="err-modal alerta-fila"></span></div>${dl('dl-proc', uniq('proceso'))}${dl('dl-act', uniq('actividad'))}${dl('dl-pue', uniq('puesto'))}`,
+        <p class="muted peq" style="margin:0">${sm ? `Las sugerencias vienen del mapa de procesos ${esc(sm.origen)}.` : 'Las sugerencias vienen de las MIPER cargadas. Para que sean ordenadas, crea el <a href="#/mapas">mapa de procesos</a>.'}</p>
+        <span class="err-modal alerta-fila"></span></div>${sm ? dl('dl-tar', uniq('tarea')) : ''}${dl('dl-proc', uniq('proceso'))}${dl('dl-act', uniq('actividad'))}${dl('dl-pue', uniq('puesto'))}`,
       botones: [{ texto: 'Cancelar', valor: null }, { texto: nueva ? 'Agregar tarea' : 'Guardar', clase: 'prim', valor: 'datos', validar: (d) => (!d.tarea.trim() ? { campo: 'tarea', msg: 'Falta «Tarea»: es obligatoria.' } : null) }],
     });
     if (!r) return;
@@ -5049,7 +5096,7 @@ ${h('Heading3', 'heading 3', 20, GRIS, 140, 2)}
     const ev = st.casos.flatMap((c) => c.evidencias || []);
     const evImg = ev.filter((e) => e.img), evRef = ev.filter((e) => !e.img);
     const imgBytes = evImg.reduce((a, e) => a + Math.round((e.img.length - e.img.indexOf(',') - 1) * 0.75), 0);
-    const mod = { catalogo: kb(st.catalogo), miper: kb(st.matrices), irl: kb(st.irl), inv: kb(st.casos), obs: kb(st.obs) };
+    const mod = { catalogo: kb(st.catalogo), miper: kb(st.matrices), irl: kb(st.irl), inv: kb(st.casos), obs: kb(st.obs), mapas: kb(st.mapas) };
     return { mod, total: Object.values(mod).reduce((a, b) => a + b, 0), evImg: evImg.length, evRef: evRef.length, imgBytes };
   }
   const fmtTam = (b) => (b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB');
@@ -5066,6 +5113,7 @@ ${h('Heading3', 'heading 3', 20, GRIS, 140, 2)}
             <tr><td>Catálogo (SIGO-F-006 y libros RF)</td><td class="num">${Object.keys((st.catalogo.rf && st.catalogo.rf.items) || {}).length} libros RF</td><td class="num">${fmtTam(T.mod.catalogo)}</td></tr>
             <tr><td>IRL (puestos, entregas y nómina)</td><td class="num">${st.irl.puestos.length}${nNom ? ` · ${nNom} en nómina` : ''}</td><td class="num">${fmtTam(T.mod.irl)}</td></tr>
             <tr><td>Investigaciones (incluye fotos de evidencia)</td><td class="num">${st.casos.length}</td><td class="num">${fmtTam(T.mod.inv)}</td></tr>
+            <tr><td>Mapas de procesos</td><td class="num">${st.mapas.length}</td><td class="num">${fmtTam(T.mod.mapas)}</td></tr>
             <tr><td>Observaciones de terreno</td><td class="num">${st.obs.length}</td><td class="num">${fmtTam(T.mod.obs)}</td></tr>
             <tr><td><b>Total del respaldo</b></td><td></td><td class="num"><b>${fmtTam(T.total)}</b></td></tr></tbody></table>
           <p class="muted peq">Evidencias: ${T.evImg} foto(s) guardada(s) en el navegador (${fmtTam(T.imgBytes)}) y ${T.evRef} documento(s) registrados solo como referencia (nombre y huella; el archivo no se guarda aquí). Última descarga de respaldo: ${st.ultimoRespaldo ? fmtFechaHora(st.ultimoRespaldo) : 'nunca'}.${AUTO.cfg.handle && AUTO.cfg.ultimo ? ` Último respaldo automático: ${fmtFechaHora(AUTO.cfg.ultimo)}` : ''}</p>
@@ -5129,7 +5177,7 @@ ${h('Heading3', 'heading 3', 20, GRIS, 140, 2)}
     const conCarpeta = AUTO.cfg.handle && AUTO.estado === 'activo';
     const ok = await confirmar('Restaurar respaldo', `<p>${nombre ? `«${esc(nombre)}». ` : ''}El respaldo es del ${d.exportado ? new Date(d.exportado).toLocaleString('es-CL') : 'fecha desconocida'} (versión ${esc(d.version || '—')}). <b>Reemplazará</b> los datos actuales de este navegador:</p>
       <table class="t compacta"><thead><tr><th>Módulo</th><th class="num">Actual</th><th class="num">Respaldo</th></tr></thead><tbody>
-      ${fila('MIPER', st.matrices.length, d.matrices.length)}${fila('Puestos IRL', st.irl.puestos.length, d.irl ? d.irl.puestos.length : 0)}${fila('Personas en nómina', nNom(st.irl), nNom(d.irl))}${fila('Investigaciones', st.casos.length, (d.casos || []).length)}${fila('Observaciones de terreno', st.obs.length, (d.obs || []).length)}</tbody></table>
+      ${fila('Mapas de procesos', st.mapas.length, (d.mapas || []).length)}${fila('MIPER', st.matrices.length, d.matrices.length)}${fila('Puestos IRL', st.irl.puestos.length, d.irl ? d.irl.puestos.length : 0)}${fila('Personas en nómina', nNom(st.irl), nNom(d.irl))}${fila('Investigaciones', st.casos.length, (d.casos || []).length)}${fila('Observaciones de terreno', st.obs.length, (d.obs || []).length)}</tbody></table>
       <p class="muted peq">${conCarpeta ? `Antes de reemplazar, se guarda una copia de lo actual en «${esc(AUTO.cfg.nombre)}».` : 'Si tienes cambios que no están en ese respaldo, descarga primero un respaldo de lo actual.'}</p>`, 'Reemplazar datos', 'peligro');
     if (!ok) return false;
     if (conCarpeta) {
@@ -5142,6 +5190,7 @@ ${h('Heading3', 'heading 3', 20, GRIS, 140, 2)}
     st.irl = d.irl && Array.isArray(d.irl.puestos) ? d.irl : { puestos: [] };
     st.casos = Array.isArray(d.casos) ? d.casos : [];
     st.obs = Array.isArray(d.obs) ? d.obs : [];
+    st.mapas = Array.isArray(d.mapas) ? d.mapas : [];
     migrarRF();
     if (d.usuario && !st.usuario.nombre) st.usuario = d.usuario;
     await guardar(true); render();
@@ -5157,6 +5206,7 @@ ${h('Heading3', 'heading 3', 20, GRIS, 140, 2)}
     if (d.matrices.some((m) => !m || !m.id || !Array.isArray(m.filas) || !Array.isArray(m.tareas))) return 'Hay MIPER incompletas en el respaldo (sin id, tareas o filas).';
     if (d.irl && !Array.isArray(d.irl.puestos)) return 'La sección IRL del respaldo está dañada.';
     if (d.obs && !Array.isArray(d.obs)) return 'La sección de observaciones de terreno del respaldo está dañada.';
+    if (d.mapas && (!Array.isArray(d.mapas) || d.mapas.some((x) => !x || !x.id || !Array.isArray(x.procesos)))) return 'La sección de mapas de procesos del respaldo está dañada.';
     if (d.casos && (!Array.isArray(d.casos) || d.casos.some((c) => !c || !c.id || !Array.isArray(c.hechos)))) return 'La sección de investigaciones del respaldo está dañada.';
     return null;
   }
@@ -5506,11 +5556,11 @@ ${h('Heading3', 'heading 3', 20, GRIS, 140, 2)}
       case 'borrar-todo': {
         const ok = await modal({
           titulo: 'Borrar todos los datos',
-          html: '<p>Se eliminarán de este navegador todas las matrices, el catálogo, los puestos IRL con sus entregas y los casos de investigación. Escribe <b>BORRAR</b> para confirmar.</p><div class="campo"><input data-campo-modal="v"></div><span class="err-modal alerta-fila"></span>',
+          html: '<p>Se eliminarán de este navegador los mapas de procesos, todas las matrices, el catálogo, los puestos IRL con sus entregas y los casos de investigación. Escribe <b>BORRAR</b> para confirmar.</p><div class="campo"><input data-campo-modal="v"></div><span class="err-modal alerta-fila"></span>',
           botones: [{ texto: 'Cancelar', valor: null }, { texto: 'Borrar', clase: 'peligro', valor: 'datos', validar: (d) => (d.v.trim().toUpperCase() !== 'BORRAR' ? { campo: 'v', msg: 'Escribe BORRAR para confirmar.' } : null) }],
         });
         if (!ok) return;
-        st.matrices = []; st.catalogo = CAT.catalogoVacio(); st.irl = { puestos: [] }; st.casos = []; st.obs = [];
+        st.matrices = []; st.catalogo = CAT.catalogoVacio(); st.irl = { puestos: [] }; st.casos = []; st.obs = []; st.mapas = [];
         await guardar(true); ir('inicio');
         break;
       }
@@ -10568,6 +10618,661 @@ const TER = (() => {
   });
 
   return { TIPOS, itemsAgenda, pasosGuia, bloquePortada, pendientes, nuevoFolio, RE_PERSONAL };
+})();
+
+/* ============================================================
+   mapas.js — v3.10 · Mapas de procesos (SIGO-F-011)
+   Primer insumo de la MIPER según SIGO-P-006 REV06: procesos, actividades,
+   tareas (frecuencia rutinaria / no rutinaria y lugar), cargos que las hacen,
+   dotación por cargo (N°, identidad sexo-genérica, personas especialmente
+   sensibles), distribución por edad, reseña con objetivos y trazabilidad
+   realizó / revisó / aprobó. Las MIPER traen sus tareas desde aquí, así las
+   sugerencias salen ordenadas del mapa y no de lo que haya en otras MIPER.
+   Datos en st.mapas. Solo cantidades: sin nombres ni datos de salud.
+   ============================================================ */
+const MAP = (() => {
+  'use strict';
+  const A = window.APP;
+  const { st, esc, toast, modal, confirmar, guardar, render, ir, fmtFecha, hoyISO, usuarioTxt, icono, descargar, nombreArchivo, pedirTexto } = A;
+  const uid = () => MOD.uid();
+  const norm = (x) => CAT.norm(String(x || ''));
+  const FREC = { rutinaria: 'Rutinaria', no_rutinaria: 'No rutinaria' };
+  const EST = { borrador: 'Borrador', vigente: 'Vigente' };
+  const RE_PERSONAL = /\b\d{1,2}\.?\d{3}\.?\d{3}-[\dkK]\b|[\w.+-]+@[\w-]+\.\w+|\+?56\s?9\s?\d{4}\s?\d{4}/;
+  const int = (v) => { const n = parseInt(v, 10); return isFinite(n) && n > 0 ? n : 0; };
+  const corto = (s, n = 70) => { s = String(s || ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
+
+  // ------------------------------------------------------------
+  //  Modelo
+  // ------------------------------------------------------------
+  function mapaVacio(nombre, area) {
+    const ahora = new Date().toISOString();
+    return {
+      id: uid(), codigo: 'SIGO-F-011', nombre: nombre || 'Mapa de procesos', area: area || 'Operaciones', revision: '0.0', estado: 'borrador', fecha: ahora.slice(0, 10),
+      org: { empresa: 'Ingeniería Civil Vicente S.A.', division: 'DMH', gerencia: '', superintendencia: '', contrato: '', administrador: '' },
+      resena: '', objetivos: ['', '', ''],
+      cargos: [], procesos: [], edades: [{ tramo: '', n: '' }, { tramo: '', n: '' }, { tramo: '', n: '' }, { tramo: '', n: '' }],
+      firmas: { realizo: { nombre: '', cargo: '', fecha: '' }, reviso: { nombre: '', cargo: '', fecha: '' }, aprobo: { nombre: '', cargo: '', fecha: '' } },
+      cambios: [{ rev: '0.0', motivo: 'Elaboración del documento', fecha: ahora.slice(0, 10) }],
+      creado: ahora, actualizado: ahora, registro: [{ fecha: ahora, usuario: usuarioTxt(), accion: 'Crea el mapa' }],
+    };
+  }
+  const mapaDe = (id) => st.mapas.find((x) => x.id === id);
+  const cargoDe = (mp, id) => mp.cargos.find((c) => c.id === id);
+  function nuevoCargo(mp, nombre) {
+    const ya = mp.cargos.find((c) => norm(c.nombre) === norm(nombre));
+    if (ya) return ya;
+    const c = { id: uid(), nombre: String(nombre).trim(), n: '', f: '', m: '', nb: '', sensibles: '' };
+    mp.cargos.push(c);
+    return c;
+  }
+  function tareas(mp) {
+    const out = [];
+    mp.procesos.forEach((p) => p.actividades.forEach((a) => a.tareas.forEach((t) => out.push({ p, a, t }))));
+    return out;
+  }
+  function buscarTarea(mp, tid) { return tareas(mp).find((x) => x.t.id === tid); }
+  // Cada combinación tarea × cargo es una tarea de la MIPER (así el puesto queda ligado al IRL)
+  function items(mp) {
+    const out = [];
+    for (const { p, a, t } of tareas(mp)) {
+      if (!t.cargos.length) out.push({ p, a, t, tc: null, cargo: null });
+      else t.cargos.forEach((tc) => out.push({ p, a, t, tc, cargo: cargoDe(mp, tc.cargoId) || null }));
+    }
+    return out;
+  }
+  function totales(mp) {
+    const T = { n: 0, f: 0, m: 0, nb: 0, sensibles: 0 };
+    mp.cargos.forEach((c) => { for (const k of Object.keys(T)) T[k] += int(c[k]); });
+    return T;
+  }
+  function tocar(mp, accion) {
+    mp.actualizado = new Date().toISOString();
+    if (accion) { mp.registro = mp.registro || []; mp.registro.push({ fecha: mp.actualizado, usuario: usuarioTxt(), accion }); if (mp.registro.length > 300) mp.registro.splice(0, mp.registro.length - 300); }
+  }
+
+  // ¿Qué tareas de MIPER cubren cada tarea × cargo del mapa? (por vínculo o, si no hay, por nombre)
+  function enMiper(mp, it) {
+    const out = [];
+    for (const m of st.matrices) {
+      for (const x of m.tareas) {
+        const porVinculo = x.mapaTareaId === it.t.id && (x.mapaCargoId || '') === ((it.tc && it.tc.cargoId) || '');
+        const porNombre = !x.mapaTareaId && norm(x.tarea) === norm(it.t.nombre) && (!it.cargo || norm(x.puesto) === norm(it.cargo.nombre));
+        if (porVinculo || porNombre) { out.push(m); break; }
+      }
+    }
+    return out;
+  }
+  function cobertura(mp) {
+    const lista = items(mp).map((it) => Object.assign(it, { ms: enMiper(mp, it) }));
+    return { lista, total: lista.length, con: lista.filter((x) => x.ms.length).length };
+  }
+  // Tareas de MIPER (vinculadas a este mapa o de su misma área) que no están en el mapa
+  function fueraDelMapa(mp) {
+    const ids = new Set(tareas(mp).map((x) => x.t.id));
+    const nombres = new Set(tareas(mp).map((x) => norm(x.t.nombre)));
+    const out = [];
+    for (const m of st.matrices) {
+      if (m.mapaId !== mp.id && norm(m.area) !== norm(mp.area)) continue;
+      for (const t of m.tareas) {
+        if (t.mapaTareaId ? ids.has(t.mapaTareaId) : nombres.has(norm(t.tarea))) continue;
+        out.push({ m, t });
+      }
+    }
+    return out;
+  }
+
+  // ------------------------------------------------------------
+  //  Vista: listado
+  // ------------------------------------------------------------
+  function barra(con, total) {
+    const pct = total ? Math.round((con / total) * 100) : 0;
+    return `<span class="barra-avance" title="${pct}%"><span style="width:${pct}%"></span></span><span class="peq">${con} de ${total}</span>`;
+  }
+  function vMapas() {
+    const M = st.mapas;
+    const cab = `<div class="cabecera"><div><h1>Mapas de procesos</h1><p>El primer paso de la MIPER (SIGO-P-006): procesos, actividades y tareas con su frecuencia y lugar, los cargos que las hacen y la dotación de cada cargo. Las MIPER traen sus tareas desde aquí.</p></div>
+      <div class="acciones">${st.matrices.length ? `<button class="btn" data-a="map-desde-miper">Armar desde las MIPER cargadas</button>` : ''}<button class="btn prim" data-a="map-nuevo">＋ Nuevo mapa</button></div></div>`;
+    if (!M.length) {
+      return cab + `<div class="tarjeta vacio"><b>Aún no hay mapas de procesos</b>
+        <ol class="mp-pasos"><li><b>Crea el mapa</b> del área (por ejemplo, Operaciones Mina) y escribe sus procesos, actividades y tareas, como en el mapa de procesos del contrato.</li>
+        <li><b>Define los cargos</b> con su dotación: N° de personas, identidad sexo-genérica y personas especialmente sensibles. Solo cantidades, sin nombres.</li>
+        <li><b>Crea la MIPER</b> de cada proceso desde el mapa: trae proceso, actividad, tarea, cargo y cantidad de trabajadores tal cual.</li></ol>
+        ${st.matrices.length ? '<p>¿Ya tienes MIPER cargadas? Con <b>Armar desde las MIPER cargadas</b> se arma un primer mapa con sus tareas, para revisarlo y ordenarlo.</p>' : ''}
+        <div class="fila-flex" style="justify-content:center"><button class="btn prim" data-a="map-nuevo">＋ Nuevo mapa</button>${st.matrices.length ? '<button class="btn" data-a="map-desde-miper">Armar desde las MIPER cargadas</button>' : ''}</div></div>`;
+    }
+    return cab + `<div class="tabla-scroll"><table class="t"><thead><tr><th>Mapa</th><th class="num">Procesos</th><th class="num">Tareas</th><th class="num">Dotación</th><th>Tareas con MIPER</th><th>Estado</th><th></th></tr></thead><tbody>
+      ${M.map((mp) => {
+        const c = cobertura(mp), T = totales(mp);
+        return `<tr class="clic" data-a="ir" data-h="mapa/${mp.id}/procesos"><td><b>${esc(mp.nombre)}</b><div class="muted peq">${esc(mp.area)}${mp.org.superintendencia ? ' · ' + esc(mp.org.superintendencia) : ''}</div></td>
+          <td class="num">${mp.procesos.length}</td><td class="num">${tareas(mp).length}</td><td class="num">${T.n || '—'}</td><td>${barra(c.con, c.total)}</td>
+          <td><span class="chip ${mp.estado === 'vigente' ? 'verde' : 'gris'}">${EST[mp.estado] || mp.estado}</span> <span class="peq">Rev. ${esc(mp.revision)}</span></td>
+          <td><button class="btn chico" data-a="map-excel" data-mp="${mp.id}">⬇ Excel</button></td></tr>`;
+      }).join('')}</tbody></table></div>`;
+  }
+
+  // ------------------------------------------------------------
+  //  Vista: un mapa
+  // ------------------------------------------------------------
+  const inp = (key, val, extra = '') => `<input data-mp="${key}" value="${esc(val == null ? '' : val)}" ${extra}>`;
+  const num = (key, val, extra = '') => `<input type="number" min="0" step="1" class="mp-num" data-mp="${key}" value="${esc(val == null ? '' : val)}" ${extra}>`;
+
+  function selCargo(mp, key, actual) {
+    return `<select data-mp="${key}"><option value="">— cargo —</option>${mp.cargos.map((c) => `<option value="${c.id}" ${c.id === actual ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('')}<option value="__nuevo">＋ Nuevo cargo…</option></select>`;
+  }
+  function chipsMiper(mp, it) {
+    const ms = enMiper(mp, it);
+    return ms.length ? ms.map((m) => `<a class="chip verde" href="#/m/${m.id}/matriz" title="Abrir la MIPER">✓ ${esc(corto(m.nombre, 28))}</a>`).join(' ') : '<span class="chip gris">Sin MIPER</span>';
+  }
+  function pProcesos(mp) {
+    const bloques = mp.procesos.map((p, ip) => {
+      const its = items(mp).filter((x) => x.p === p);
+      const con = its.filter((x) => enMiper(mp, x).length).length;
+      return `<section class="tarjeta mp-proc" aria-label="Proceso ${esc(p.nombre)}">
+        <div class="mp-proc-cab"><span class="mp-n">${ip + 1}</span><div class="campo mp-nom"><label>Proceso</label>${inp(`p|${p.id}|nombre`, p.nombre, 'placeholder="Ej.: Carguío y transporte"')}</div>
+          <div class="mp-proc-acc"><span class="peq muted">${p.actividades.length} actividad(es) · ${its.length} tarea(s)·cargo · con MIPER ${barra(con, its.length)}</span>
+          <button class="btn chico prim" data-a="map-crear-miper" data-mp="${mp.id}" data-p="${p.id}" ${its.length ? '' : 'disabled'}>Crear MIPER de este proceso</button>
+          <button class="btn chico fant" data-a="map-mover" data-mp="${mp.id}" data-p="${p.id}" data-d="-1" ${ip ? '' : 'disabled'} title="Subir proceso" aria-label="Subir proceso">↑</button>
+          <button class="btn chico fant" data-a="map-borrar" data-mp="${mp.id}" data-tipo="p" data-x="${p.id}" title="Quitar proceso" aria-label="Quitar proceso">✕</button></div></div>
+        ${p.actividades.map((a) => `<div class="mp-act">
+          <div class="mp-act-cab"><div class="campo mp-nom"><label>Actividad / trabajo</label>${inp(`a|${a.id}|nombre`, a.nombre, 'placeholder="Ej.: Operación de bulldozer"')}</div>
+            <button class="btn chico" data-a="map-tarea-nueva" data-mp="${mp.id}" data-x="${a.id}">＋ Tarea</button>
+            <button class="btn chico fant" data-a="map-borrar" data-mp="${mp.id}" data-tipo="a" data-x="${a.id}" title="Quitar actividad" aria-label="Quitar actividad">✕</button></div>
+          ${a.tareas.length ? `<div class="tabla-scroll"><table class="t compacta mp-tabla"><thead><tr><th>Tarea</th><th>Frecuencia</th><th>Lugar</th><th>Cargos que la hacen · N° personas</th><th>MIPER</th><th></th></tr></thead><tbody>
+            ${a.tareas.map((t) => `<tr>
+              <td>${inp(`t|${t.id}|nombre`, t.nombre, 'placeholder="Ej.: Empuje de material en botadero"')}</td>
+              <td><select data-mp="t|${t.id}|frecuencia">${Object.entries(FREC).map(([k, v]) => `<option value="${k}" ${t.frecuencia === k ? 'selected' : ''}>${v}</option>`).join('')}</select></td>
+              <td>${inp(`t|${t.id}|lugar`, t.lugar, 'placeholder="Ej.: Botadero norte"')}</td>
+              <td class="mp-cargos">${t.cargos.map((tc, i) => `<span class="mp-tc">${selCargo(mp, `tc|${t.id}|${i}|cargoId`, tc.cargoId)}${num(`tc|${t.id}|${i}|n`, tc.n, 'aria-label="N° personas en la tarea"')}<button class="btn chico fant" data-a="map-tc-borrar" data-mp="${mp.id}" data-t="${t.id}" data-i="${i}" aria-label="Quitar cargo">✕</button></span>`).join('')}
+                <button class="btn chico" data-a="map-tc-nuevo" data-mp="${mp.id}" data-t="${t.id}">＋ Cargo</button></td>
+              <td class="peq">${t.cargos.length ? t.cargos.map((tc) => chipsMiper(mp, { t, tc, cargo: cargoDe(mp, tc.cargoId) })).join('<br>') : chipsMiper(mp, { t, tc: null, cargo: null })}</td>
+              <td><button class="btn chico fant" data-a="map-borrar" data-mp="${mp.id}" data-tipo="t" data-x="${t.id}" aria-label="Quitar tarea">✕</button></td></tr>`).join('')}
+            </tbody></table></div>` : '<p class="muted peq">Sin tareas: agrega la primera con «＋ Tarea».</p>'}
+        </div>`).join('')}
+        <button class="btn chico" data-a="map-act-nueva" data-mp="${mp.id}" data-x="${p.id}">＋ Actividad</button>
+      </section>`;
+    }).join('');
+    return `${mp.cargos.length ? '' : `<div class="aviso-barra info">Primero conviene registrar los cargos en <a href="#/mapa/${mp.id}/dotacion">Cargos y dotación</a>. También puedes crearlos desde cada tarea con «＋ Nuevo cargo…».</div>`}
+      ${bloques || '<div class="tarjeta vacio"><b>El mapa no tiene procesos</b>Agrega el primer proceso del área, como aparece en el mapa de procesos del contrato.</div>'}
+      <div class="fila-flex"><button class="btn prim" data-a="map-proc-nuevo" data-mp="${mp.id}">＋ Proceso</button></div>`;
+  }
+  function pDotacion(mp) {
+    const T = totales(mp);
+    const uso = (c) => tareas(mp).filter(({ t }) => t.cargos.some((tc) => tc.cargoId === c.id)).length;
+    const descuadre = (c) => (int(c.f) + int(c.m) + int(c.nb)) && int(c.n) !== int(c.f) + int(c.m) + int(c.nb);
+    return `<div class="aviso-barra info peq">Solo cantidades: no escribas nombres, RUT ni datos de salud. Las personas especialmente sensibles se registran como número, sin detalle.</div>
+      <section class="tarjeta"><h2>Cargos y dotación</h2>
+      <div class="tabla-scroll"><table class="t compacta mp-tabla"><thead><tr><th>Cargo</th><th class="num">N° personas</th><th class="num">Femenino</th><th class="num">Masculino</th><th class="num">No binario</th><th class="num">Especialmente sensibles</th><th class="num">Tareas</th><th></th></tr></thead><tbody>
+      ${mp.cargos.map((c) => `<tr><td>${inp(`c|${c.id}|nombre`, c.nombre)}</td><td>${num(`c|${c.id}|n`, c.n)}</td><td>${num(`c|${c.id}|f`, c.f)}</td><td>${num(`c|${c.id}|m`, c.m)}</td><td>${num(`c|${c.id}|nb`, c.nb)}</td><td>${num(`c|${c.id}|sensibles`, c.sensibles)}</td>
+        <td class="num">${uso(c)}${descuadre(c) ? '<div class="txt-aviso peq">F+M+NB no suma el N°</div>' : ''}</td><td><button class="btn chico fant" data-a="map-borrar" data-mp="${mp.id}" data-tipo="c" data-x="${c.id}" aria-label="Quitar cargo">✕</button></td></tr>`).join('') || '<tr><td colspan="8" class="muted">Sin cargos todavía.</td></tr>'}
+      </tbody><tfoot><tr><th>Total</th><th class="num">${T.n}</th><th class="num">${T.f}</th><th class="num">${T.m}</th><th class="num">${T.nb}</th><th class="num">${T.sensibles}</th><th></th><th></th></tr></tfoot></table></div>
+      <div class="fila-flex"><button class="btn" data-a="map-cargo-nuevo" data-mp="${mp.id}">＋ Cargo</button></div>
+      <p class="muted peq">Los totales por sexo de los cargos de cada proceso llenan el encabezado de la MIPER («Cantidad de trabajadores del proceso») cuando se crea desde el mapa.</p></section>
+      <section class="tarjeta"><h2>Distribución por edad</h2>
+      <p class="muted peq">Escribe los tramos que use tu mapa de procesos (por ejemplo, «18 a 29 años») y cuántas personas hay en cada uno.</p>
+      <table class="t compacta mp-edad"><thead><tr><th>Tramo de edad</th><th class="num">N° personas</th><th></th></tr></thead><tbody>
+      ${mp.edades.map((e, i) => `<tr><td>${inp(`e|${i}|tramo`, e.tramo, 'placeholder="Ej.: 18 a 29 años"')}</td><td>${num(`e|${i}|n`, e.n)}</td><td><button class="btn chico fant" data-a="map-borrar" data-mp="${mp.id}" data-tipo="e" data-x="${i}" aria-label="Quitar tramo">✕</button></td></tr>`).join('')}
+      </tbody><tfoot><tr><th>Total</th><th class="num">${mp.edades.reduce((s, e) => s + int(e.n), 0)}</th><th></th></tr></tfoot></table>
+      <div class="fila-flex"><button class="btn chico" data-a="map-edad-nueva" data-mp="${mp.id}">＋ Tramo</button></div></section>`;
+  }
+  function pDatos(mp) {
+    const O = mp.org;
+    const firma = (k, t) => `<div class="tarjeta mp-firma"><h3>${t}</h3><div class="campo"><label>Nombre</label>${inp(`f|${k}|nombre`, mp.firmas[k].nombre)}</div><div class="campo"><label>Cargo</label>${inp(`f|${k}|cargo`, mp.firmas[k].cargo)}</div><div class="campo"><label>Fecha</label>${inp(`f|${k}|fecha`, mp.firmas[k].fecha, 'type="date"')}</div></div>`;
+    return `<section class="tarjeta"><h2>Datos de la organización</h2>
+      <div class="rejilla r3">
+        <div class="campo"><label>Nombre del mapa</label>${inp('m||nombre', mp.nombre)}</div>
+        <div class="campo"><label>Área</label>${inp('m||area', mp.area, 'list="dl-mp-area"')}<datalist id="dl-mp-area">${[...new Set([...st.matrices.map((m) => m.area), ...st.mapas.map((x) => x.area)].filter(Boolean))].map((a) => `<option value="${esc(a)}">`).join('')}</datalist></div>
+        <div class="campo"><label>Empresa</label>${inp('o||empresa', O.empresa)}</div>
+        <div class="campo"><label>División</label>${inp('o||division', O.division)}</div>
+        <div class="campo"><label>Gerencia</label>${inp('o||gerencia', O.gerencia)}</div>
+        <div class="campo"><label>Superintendencia</label>${inp('o||superintendencia', O.superintendencia)}</div>
+        <div class="campo"><label>N° de contrato</label>${inp('o||contrato', O.contrato)}</div>
+        <div class="campo"><label>Administrador de contrato</label>${inp('o||administrador', O.administrador)}</div>
+        <div class="campo"><label>Código del formato</label>${inp('m||codigo', mp.codigo)}</div>
+      </div></section>
+      <section class="tarjeta"><h2>Reseña y objetivos</h2>
+        <div class="campo"><label>Reseña del contrato o del área</label><textarea data-mp="m||resena" rows="4" placeholder="Qué hace el área, dónde y con qué equipos.">${esc(mp.resena)}</textarea></div>
+        <p class="muted peq">El SIGO-P-006 pide al menos tres objetivos.</p>
+        ${mp.objetivos.map((o, i) => `<div class="campo mp-obj"><label>Objetivo ${i + 1}</label><span class="fila-flex">${inp(`obj|${i}|t`, o)}${i >= 3 ? `<button class="btn chico fant" data-a="map-borrar" data-mp="${mp.id}" data-tipo="obj" data-x="${i}" aria-label="Quitar objetivo">✕</button>` : ''}</span></div>`).join('')}
+        <button class="btn chico" data-a="map-obj-nuevo" data-mp="${mp.id}">＋ Objetivo</button></section>
+      <section class="tarjeta"><h2>Revisión y trazabilidad</h2>
+        <div class="rejilla r3"><div class="campo"><label>Revisión</label>${inp('m||revision', mp.revision)}</div>
+          <div class="campo"><label>Fecha</label>${inp('m||fecha', mp.fecha, 'type="date"')}</div>
+          <div class="campo"><label>Estado</label><select data-mp="m||estado">${Object.entries(EST).map(([k, v]) => `<option value="${k}" ${mp.estado === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div></div>
+        <div class="rejilla r3">${firma('realizo', 'Realizó')}${firma('reviso', 'Revisó')}${firma('aprobo', 'Aprobó')}</div>
+        <h3>Hoja de control de cambios</h3>
+        <table class="t compacta"><thead><tr><th>Rev.</th><th>Motivo del cambio o revisión</th><th>Fecha</th><th></th></tr></thead><tbody>
+        ${mp.cambios.map((c, i) => `<tr><td>${inp(`cb|${i}|rev`, c.rev, 'style="width:70px"')}</td><td>${inp(`cb|${i}|motivo`, c.motivo)}</td><td>${inp(`cb|${i}|fecha`, c.fecha, 'type="date"')}</td><td>${mp.cambios.length > 1 ? `<button class="btn chico fant" data-a="map-borrar" data-mp="${mp.id}" data-tipo="cb" data-x="${i}" aria-label="Quitar cambio">✕</button>` : ''}</td></tr>`).join('')}
+        </tbody></table>
+        <button class="btn chico" data-a="map-cambio-nuevo" data-mp="${mp.id}">＋ Cambio</button></section>
+      <section class="tarjeta"><h2>Quitar el mapa</h2><p class="peq">Las MIPER creadas desde este mapa no se borran: quedan con sus tareas, sin el vínculo.</p><button class="btn peligro" data-a="map-eliminar" data-mp="${mp.id}">Eliminar mapa</button></section>`;
+  }
+  function pCobertura(mp) {
+    const c = cobertura(mp);
+    const sin = c.lista.filter((x) => !x.ms.length);
+    const fuera = fueraDelMapa(mp);
+    const porP = new Map();
+    sin.forEach((x) => { if (!porP.has(x.p)) porP.set(x.p, []); porP.get(x.p).push(x); });
+    return `<div class="rejilla r3">
+        <div class="tarjeta kpi"><div class="v">${c.total}</div><div class="e">tareas · cargo en el mapa</div></div>
+        <div class="tarjeta kpi"><div class="v">${c.con}</div><div class="e">ya están en una MIPER</div></div>
+        <div class="tarjeta kpi ${sin.length ? 'alerta' : ''}"><div class="v">${sin.length}</div><div class="e">sin MIPER</div></div></div>
+      <section class="tarjeta"><h2>Tareas del mapa sin MIPER</h2>
+      ${sin.length ? [...porP.entries()].map(([p, xs]) => `<h3>${esc(p.nombre || 'Proceso sin nombre')} <button class="btn chico prim" data-a="map-crear-miper" data-mp="${mp.id}" data-p="${p.id}">Crear MIPER de este proceso</button></h3>
+        <ul class="mp-lista">${xs.map((x) => `<li>${esc(x.a.nombre)} › <b>${esc(x.t.nombre)}</b>${x.cargo ? ` · ${esc(x.cargo.nombre)}` : ' · <span class="txt-aviso">sin cargo</span>'}</li>`).join('')}</ul>`).join('')
+        : '<p class="peq">Todas las tareas del mapa tienen MIPER.</p>'}
+      <p class="muted peq">Para agregarlas a una MIPER que ya existe, ábrela y usa «Tareas del mapa».</p></section>
+      <section class="tarjeta"><h2>Tareas de MIPER que no están en el mapa</h2>
+      <p class="muted peq">De las MIPER creadas desde este mapa o del área «${esc(mp.area)}». Agrégalas al mapa si corresponden o revísalas en la MIPER si son nombres distintos de la misma tarea.</p>
+      ${fuera.length ? `<div class="tabla-scroll"><table class="t compacta"><thead><tr><th>MIPER</th><th>Proceso › Actividad</th><th>Tarea</th><th>Puesto</th><th></th></tr></thead><tbody>
+        ${fuera.slice(0, 300).map(({ m, t }) => `<tr><td class="peq"><a href="#/m/${m.id}/matriz">${esc(corto(m.nombre, 40))}</a></td><td class="peq">${esc(t.proceso || '—')} › ${esc(t.actividad || '—')}</td><td>${esc(t.tarea)}</td><td class="peq">${esc(t.puesto || '—')}</td>
+          <td><button class="btn chico" data-a="map-traer" data-mp="${mp.id}" data-m="${m.id}" data-t="${t.id}">Agregar al mapa</button></td></tr>`).join('')}
+        </tbody></table></div>` : '<p class="peq">No hay tareas de MIPER fuera del mapa.</p>'}</section>`;
+  }
+  function vMapa(r) {
+    const mp = mapaDe(r.id);
+    if (!mp) return '<div class="tarjeta vacio"><b>No se encontró el mapa</b><a href="#/mapas">Volver a los mapas de procesos</a></div>';
+    const pest = r.partes[2] || 'procesos';
+    const c = cobertura(mp), T = totales(mp);
+    const datosOk = !!(mp.org.gerencia && mp.objetivos.filter((o) => o.trim()).length >= 3 && mp.firmas.realizo.nombre);
+    const P = [
+      { k: 'procesos', t: 'Procesos y tareas', n: tareas(mp).length || null, ok: tareas(mp).length > 0 && tareas(mp).every(({ t }) => t.cargos.length), ayuda: 'Escribe cada proceso con sus actividades y tareas, como en el mapa de procesos del contrato. En cada tarea indica la frecuencia, el lugar y los cargos que la hacen con cuántas personas. Los cambios se guardan al salir de cada campo.' },
+      { k: 'dotacion', t: 'Cargos y dotación', n: mp.cargos.length || null, ok: mp.cargos.length > 0 && T.n > 0, ayuda: 'Cargos del área con su N° de personas, identidad sexo-genérica y personas especialmente sensibles. Solo cantidades.' },
+      { k: 'datos', t: 'Datos y firmas', ok: datosOk, ayuda: 'Datos de la organización, reseña con al menos tres objetivos, revisión y quién realizó, revisó y aprobó.' },
+      { k: 'cobertura', t: 'Cobertura MIPER', n: c.total - c.con || null, rojo: c.total - c.con > 0, ok: c.total > 0 && c.con === c.total, ayuda: 'Qué tareas del mapa todavía no están en una MIPER y qué tareas de las MIPER faltan en el mapa.' },
+    ];
+    const cuerpo = pest === 'dotacion' ? pDotacion(mp) : pest === 'datos' ? pDatos(mp) : pest === 'cobertura' ? pCobertura(mp) : pProcesos(mp);
+    return `<div class="migas"><a href="#/mapas">Mapas de procesos</a> › ${esc(mp.nombre)}</div>
+      <div class="cabecera"><div><h1>${esc(mp.nombre)}</h1><p><span class="chip ${mp.estado === 'vigente' ? 'verde' : 'gris'}">${EST[mp.estado] || mp.estado}</span> · ${esc(mp.codigo)} · Revisión <b>${esc(mp.revision)}</b> · ${esc(mp.area)} · ${mp.procesos.length} proceso(s) · ${tareas(mp).length} tarea(s) · dotación ${T.n}</p></div>
+        <div class="acciones"><button class="btn" data-a="map-excel" data-mp="${mp.id}">⬇ Excel SIGO-F-011</button></div></div>
+      ${A.pasos(P, pest, (k) => `mapa/${mp.id}/${k}`)}
+      <div class="mp-cuerpo" data-mapa="${mp.id}">${cuerpo}</div>`;
+  }
+
+  // ------------------------------------------------------------
+  //  Edición en línea: data-mp="tipo|id|campo"
+  // ------------------------------------------------------------
+  function mapaActual(el) { const c = el.closest('[data-mapa]'); return c ? mapaDe(c.dataset.mapa) : null; }
+  async function aplicar(el, final) {
+    const mp = mapaActual(el);
+    if (!mp) return false;
+    const [tipo, id, campo, extra] = el.dataset.mp.split('|');
+    const v = el.value;
+    if (el.tagName !== 'SELECT' && el.type !== 'number' && el.type !== 'date' && RE_PERSONAL.test(v)) {
+      if (final) { A.toast('Parece un RUT, correo o teléfono: el mapa se registra sin datos personales.', 4000); el.value = ''; }
+      return true;
+    }
+    // Solo se redibuja al cambiar una lista (cargo o estado): redibujar al salir de un texto haría perder el clic siguiente
+    const redibujar = el.tagName === 'SELECT' && (tipo === 'tc' || (tipo === 'm' && campo === 'estado'));
+    if (tipo === 'm') mp[campo] = v;
+    else if (tipo === 'o') mp.org[campo] = v;
+    else if (tipo === 'obj') mp.objetivos[+id] = v;
+    else if (tipo === 'f') mp.firmas[id][campo] = v;
+    else if (tipo === 'cb') mp.cambios[+id][campo] = v;
+    else if (tipo === 'e') mp.edades[+id][campo] = v;
+    else if (tipo === 'c') { const c = cargoDe(mp, id); if (c) c[campo] = v; }
+    else if (tipo === 'p') { const p = mp.procesos.find((x) => x.id === id); if (p) p[campo] = v; }
+    else if (tipo === 'a') { for (const p of mp.procesos) { const a = p.actividades.find((x) => x.id === id); if (a) a[campo] = v; } }
+    else if (tipo === 't') { const x = buscarTarea(mp, id); if (x) x.t[campo] = v; }
+    else if (tipo === 'tc') {
+      const x = buscarTarea(mp, id); const tc = x && x.t.cargos[+campo];
+      if (!tc) return true;
+      if (extra === 'cargoId' && v === '__nuevo') {
+        const nom = await pedirTexto('Nuevo cargo', 'Nombre del cargo', '', 'Ej.: Operador de bulldozer', true);
+        if (nom && nom.trim()) tc.cargoId = nuevoCargo(mp, nom).id;
+      } else tc[extra] = v;
+    }
+    tocar(mp);
+    guardar();
+    if (redibujar && final) render();
+    return true;
+  }
+  function onInput(el) { if (!el.dataset || !el.dataset.mp) return false; if (el.tagName === 'SELECT') return true; aplicar(el, false); return true; }
+  function onChange(el) { if (!el.dataset || !el.dataset.mp) return false; aplicar(el, true); return true; }
+
+  // ------------------------------------------------------------
+  //  MIPER ⇄ mapa
+  // ------------------------------------------------------------
+  function tareaMiperDe(mp, it) {
+    return {
+      id: uid(), proceso: it.p.nombre || '', actividad: it.a.nombre || '', tarea: it.t.nombre || '', puesto: it.cargo ? it.cargo.nombre : '',
+      cantidad: it.tc && it.tc.n !== '' && it.tc.n != null ? String(it.tc.n) : '', rutinaria: it.t.frecuencia !== 'no_rutinaria',
+      mapaId: mp.id, mapaTareaId: it.t.id, mapaCargoId: (it.tc && it.tc.cargoId) || '',
+    };
+  }
+  // Encabezado de la MIPER: datos de la organización y trabajadores por sexo de los cargos vinculados
+  function completarEncabezado(m, mp) {
+    m.mapaId = mp.id;
+    if (!m.gerencia) m.gerencia = mp.org.gerencia || '';
+    if (!m.superintendencia) m.superintendencia = mp.org.superintendencia || '';
+    if (!m.division) m.division = mp.org.division || '';
+    if (!m.area && mp.area) m.area = mp.area;
+    const sinTrab = !m.trabajadores || ['f', 'm', 'nb'].every((k) => !int(m.trabajadores[k]));
+    if (sinTrab) {
+      const ids = new Set(m.tareas.filter((t) => t.mapaId === mp.id && t.mapaCargoId).map((t) => t.mapaCargoId));
+      const W = { f: 0, m: 0, nb: 0 };
+      ids.forEach((id) => { const c = cargoDe(mp, id); if (c) for (const k of Object.keys(W)) W[k] += int(c[k]); });
+      if (W.f + W.m + W.nb) m.trabajadores = { f: String(W.f), m: String(W.m), nb: String(W.nb) };
+    }
+  }
+  async function elegirMapa(m) {
+    if (m && m.mapaId && mapaDe(m.mapaId)) return mapaDe(m.mapaId);
+    if (st.mapas.length === 1) return st.mapas[0];
+    const r = await modal({
+      titulo: 'Elegir mapa de procesos',
+      html: `<div class="campo"><label>Mapa</label><select data-campo-modal="id">${st.mapas.map((x) => `<option value="${x.id}" ${m && norm(x.area) === norm(m.area) ? 'selected' : ''}>${esc(x.nombre)} · ${esc(x.area)}</option>`).join('')}</select></div>`,
+      botones: [{ texto: 'Cancelar', valor: null }, { texto: 'Continuar', clase: 'prim', valor: 'datos' }],
+    });
+    return r ? mapaDe(r.id) : null;
+  }
+  async function tareasDelMapa(m) {
+    if (!A.editable(m)) { toast('La MIPER no está en borrador.'); return; }
+    const mp = await elegirMapa(m);
+    if (!mp) return;
+    const its = items(mp);
+    if (!its.length) { toast('El mapa no tiene tareas todavía.'); ir(`mapa/${mp.id}/procesos`); return; }
+    const ya = (it) => m.tareas.some((x) => (x.mapaTareaId === it.t.id && (x.mapaCargoId || '') === ((it.tc && it.tc.cargoId) || '')) || (!x.mapaTareaId && norm(x.tarea) === norm(it.t.nombre) && (!it.cargo || norm(x.puesto) === norm(it.cargo.nombre))));
+    const porP = new Map();
+    its.forEach((it, i) => { if (!porP.has(it.p)) porP.set(it.p, []); porP.get(it.p).push([it, i]); });
+    const html = `<p class="muted peq">Mapa «${esc(mp.nombre)}». Cada tarea con su cargo pasa a la MIPER con proceso, actividad, puesto y N° de trabajadores. Las que ya están quedan marcadas.</p>
+      ${[...porP.entries()].map(([p, xs]) => `<details class="mp-det" ${norm(p.nombre) === norm(m.nombre) || xs.some(([it]) => ya(it)) || porP.size === 1 ? 'open' : ''}><summary><b>${esc(p.nombre || 'Proceso sin nombre')}</b> <span class="peq muted">${xs.length} tarea(s)·cargo</span></summary>
+        ${xs.map(([it, i]) => { const y = ya(it); return `<label class="chk mp-it"><input type="checkbox" data-campo-modal="k${i}" ${y ? 'checked disabled' : ''}> <span>${esc(it.a.nombre)} › <b>${esc(it.t.nombre)}</b> · ${it.cargo ? esc(it.cargo.nombre) : '<i>sin cargo</i>'}${it.tc && it.tc.n ? ` (${esc(it.tc.n)})` : ''}${it.t.frecuencia === 'no_rutinaria' ? ' · no rutinaria' : ''}${y ? ' <span class="chip verde">ya está</span>' : ''}</span></label>`; }).join('')}</details>`).join('')}`;
+    const r = await modal({ titulo: 'Traer tareas del mapa de procesos', ancho: true, html, botones: [{ texto: 'Cancelar', valor: null }, { texto: 'Agregar a la MIPER', clase: 'prim', valor: 'datos' }] });
+    if (!r) return;
+    const elegidas = its.filter((it, i) => r['k' + i] && !ya(it));
+    if (!elegidas.length) { toast('No elegiste tareas nuevas.'); return; }
+    elegidas.forEach((it) => { const t = tareaMiperDe(mp, it); m.tareas.push(t); st.abiertas.add(t.id); });
+    completarEncabezado(m, mp);
+    m.actualizada = new Date().toISOString();
+    m.registro.push({ fecha: m.actualizada, usuario: usuarioTxt(), accion: `Trae ${elegidas.length} tarea(s) del mapa «${mp.nombre}»` });
+    guardar(); render();
+    toast(`${elegidas.length} tarea(s) agregadas desde el mapa. Ahora agrega los peligros de cada una.`, 4000);
+  }
+  async function crearMiper(mp, pid) {
+    const p = mp.procesos.find((x) => x.id === pid);
+    if (!p) return;
+    const its = items(mp).filter((x) => x.p === p);
+    const nombre = await pedirTexto('Crear MIPER del proceso', 'Nombre de la MIPER', p.nombre, `Se crea en borrador con las ${its.length} tarea(s)·cargo del proceso.`, true);
+    if (!nombre) return;
+    const m = MOD.matrizVacia();
+    m.nombre = nombre.trim();
+    m.area = mp.area || m.area;
+    its.forEach((it) => m.tareas.push(tareaMiperDe(mp, it)));
+    completarEncabezado(m, mp);
+    m.registro.push({ fecha: new Date().toISOString(), usuario: usuarioTxt(), accion: `Crea la matriz desde el mapa «${mp.nombre}», proceso «${p.nombre}»` });
+    st.matrices.push(m);
+    tocar(mp, `Crea la MIPER «${m.nombre}» del proceso «${p.nombre}»`);
+    guardar();
+    ir(`m/${m.id}/matriz`);
+    toast('MIPER creada con las tareas del proceso. Ahora agrega los peligros de cada tarea.', 4500);
+  }
+  // Arma un primer mapa con las tareas de las MIPER cargadas de un área
+  async function desdeMiper() {
+    const areas = [...new Set(st.matrices.map((m) => m.area).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
+    const r = await modal({
+      titulo: 'Armar mapa desde las MIPER cargadas',
+      html: `<p class="peq">Se toman el proceso, la actividad, la tarea y el puesto de cada MIPER del área, tal como están escritos. Después revisa nombres repetidos o raros y ordénalos en el mapa.</p>
+        <div class="campo"><label>Área</label><select data-campo-modal="area">${areas.map((a) => `<option>${esc(a)}</option>`).join('')}</select></div>
+        <div class="campo"><label>Nombre del mapa</label><input data-campo-modal="nombre" placeholder="Ej.: Mapa de procesos Operaciones Mina"></div><span class="err-modal alerta-fila"></span>`,
+      botones: [{ texto: 'Cancelar', valor: null }, { texto: 'Armar mapa', clase: 'prim', valor: 'datos' }],
+    });
+    if (!r) return;
+    const ms = st.matrices.filter((m) => m.area === r.area);
+    const mp = mapaVacio((r.nombre || '').trim() || `Mapa de procesos ${r.area}`, r.area);
+    const m0 = ms.find((m) => m.gerencia || m.superintendencia) || ms[0] || {};
+    Object.assign(mp.org, { division: m0.division || 'DMH', gerencia: m0.gerencia || '', superintendencia: m0.superintendencia || '' });
+    for (const m of ms) {
+      for (const t of m.tareas) {
+        if (!t.tarea) continue;
+        const pn = (t.proceso || m.nombre || 'Proceso').trim();
+        let p = mp.procesos.find((x) => norm(x.nombre) === norm(pn));
+        if (!p) { p = { id: uid(), nombre: pn, actividades: [] }; mp.procesos.push(p); }
+        const an = (t.actividad || 'General').trim();
+        let a = p.actividades.find((x) => norm(x.nombre) === norm(an));
+        if (!a) { a = { id: uid(), nombre: an, tareas: [] }; p.actividades.push(a); }
+        let tt = a.tareas.find((x) => norm(x.nombre) === norm(t.tarea));
+        if (!tt) { tt = { id: uid(), nombre: t.tarea.trim(), frecuencia: t.rutinaria === false ? 'no_rutinaria' : 'rutinaria', lugar: '', cargos: [] }; a.tareas.push(tt); }
+        let cid = '';
+        if (t.puesto) {
+          const c = nuevoCargo(mp, t.puesto);
+          cid = c.id;
+          if (int(t.cantidad) > int(c.n)) c.n = String(int(t.cantidad));
+          if (!tt.cargos.some((x) => x.cargoId === c.id)) tt.cargos.push({ cargoId: c.id, n: t.cantidad || '' });
+        }
+        if (A.editable(m)) { t.mapaId = mp.id; t.mapaTareaId = tt.id; t.mapaCargoId = cid; m.mapaId = mp.id; }
+      }
+    }
+    mp.registro.push({ fecha: new Date().toISOString(), usuario: usuarioTxt(), accion: `Arma el mapa desde ${ms.length} MIPER del área «${r.area}»` });
+    st.mapas.push(mp);
+    guardar();
+    ir(`mapa/${mp.id}/procesos`);
+    toast(`Mapa armado con ${tareas(mp).length} tareas de ${ms.length} MIPER. Revisa y ordena los nombres; la dotación por sexo queda por completar.`, 6000);
+  }
+  function traerAlMapa(mp, m, t) {
+    const pn = (t.proceso || m.nombre || 'Proceso').trim(), an = (t.actividad || 'General').trim();
+    let p = mp.procesos.find((x) => norm(x.nombre) === norm(pn));
+    if (!p) { p = { id: uid(), nombre: pn, actividades: [] }; mp.procesos.push(p); }
+    let a = p.actividades.find((x) => norm(x.nombre) === norm(an));
+    if (!a) { a = { id: uid(), nombre: an, tareas: [] }; p.actividades.push(a); }
+    let tt = a.tareas.find((x) => norm(x.nombre) === norm(t.tarea));
+    if (!tt) { tt = { id: uid(), nombre: t.tarea, frecuencia: t.rutinaria === false ? 'no_rutinaria' : 'rutinaria', lugar: '', cargos: [] }; a.tareas.push(tt); }
+    let cid = '';
+    if (t.puesto) { const c = nuevoCargo(mp, t.puesto); cid = c.id; if (!tt.cargos.some((x) => x.cargoId === c.id)) tt.cargos.push({ cargoId: c.id, n: t.cantidad || '' }); }
+    if (A.editable(m)) { t.mapaId = mp.id; t.mapaTareaId = tt.id; t.mapaCargoId = cid; }
+    tocar(mp, `Agrega al mapa la tarea «${t.tarea}» de la MIPER «${m.nombre}»`);
+  }
+
+  // Sugerencias para el editor de tareas de la MIPER (sale del mapa vinculado o de todos los mapas)
+  function sugerencias(m) {
+    if (!st.mapas.length) return null;
+    const mps = m && m.mapaId && mapaDe(m.mapaId) ? [mapaDe(m.mapaId)] : st.mapas.filter((x) => !m || norm(x.area) === norm(m.area)).length ? st.mapas.filter((x) => !m || norm(x.area) === norm(m.area)) : st.mapas;
+    const u = (arr) => [...new Set(arr.filter(Boolean).map((x) => x.trim()))].sort((a, b) => a.localeCompare(b, 'es'));
+    const T = mps.flatMap((mp) => tareas(mp));
+    return {
+      origen: mps.length === 1 ? `«${mps[0].nombre}»` : `(${mps.length} mapas)`,
+      proceso: u(mps.flatMap((mp) => mp.procesos.map((p) => p.nombre))),
+      actividad: u(T.map((x) => x.a.nombre)),
+      tarea: u(T.map((x) => x.t.nombre)),
+      puesto: u(mps.flatMap((mp) => mp.cargos.map((c) => c.nombre))),
+    };
+  }
+  function avisoMatriz(m) {
+    if (!st.mapas.length || !m.tareas.length) return '';
+    const mp = m.mapaId && mapaDe(m.mapaId);
+    if (mp) return `<p class="muted peq mp-aviso">${icono('mapa')}Tareas tomadas del mapa <a href="#/mapa/${mp.id}/procesos">«${esc(mp.nombre)}»</a>. Si falta una tarea, agrégala primero en el mapa y tráela con «Tareas del mapa».</p>`;
+    return `<p class="muted peq mp-aviso">${icono('mapa')}Esta MIPER aún no está ligada a un mapa de procesos. Usa «Tareas del mapa» para traer las tareas ordenadas desde el mapa.</p>`;
+  }
+
+  // ------------------------------------------------------------
+  //  Excel SIGO-F-011 (campos del SIGO-P-006 REV06)
+  // ------------------------------------------------------------
+  function libroMapa(mp) {
+    const S = EXP.S;
+    const fecha = EXP.fechaCL;
+    const sh = XL.newSheet('Mapa de procesos');
+    sh.cols = [{ w: 2 }, { w: 24 }, { w: 26 }, { w: 34 }, { w: 13 }, { w: 20 }, { w: 26 }, { w: 14 }];
+    sh.set(2, 2, '', 0); sh.merge(2, 2, 4, 2);
+    EXP.ponerLogo(sh, 2, 2, 62, 6, 4);
+    sh.set(2, 3, 'MAPA DE PROCESOS', S.titulo); sh.merge(2, 3, 4, 6);
+    sh.heights[2] = 20; sh.heights[3] = 20; sh.heights[4] = 20;
+    [['Código:', mp.codigo || 'SIGO-F-011'], ['Revisión:', mp.revision], ['Fecha:', fecha(mp.fecha) || ''], ['Estado:', (EST[mp.estado] || mp.estado).toUpperCase()]].forEach(([k, v], i) => { sh.set(2 + i, 7, k, S.etqBorde); sh.set(2 + i, 8, v, S.txt); });
+    let r = 7;
+    sh.set(r, 2, 'DATOS DE LA ORGANIZACIÓN', S.sub); sh.merge(r, 2, r, 8); r++;
+    const O = mp.org;
+    [[['Empresa', O.empresa], ['División', O.division], ['Gerencia', O.gerencia]], [['Superintendencia', O.superintendencia], ['Área', mp.area], ['N° de contrato', O.contrato]], [['Administrador de contrato', O.administrador], ['Mapa', mp.nombre], ['', '']]].forEach((fila) => {
+      sh.set(r, 2, fila[0][0], S.etqBorde); sh.set(r, 3, fila[0][1] || '', S.txt);
+      sh.set(r, 4, fila[1][0], S.etqBorde); sh.set(r, 5, fila[1][1] || '', S.txt); sh.merge(r, 5, r, 6);
+      sh.set(r, 7, fila[2][0], fila[2][0] ? S.etqBorde : 0); sh.set(r, 8, fila[2][1] || '', fila[2][0] ? S.txt : 0);
+      r++;
+    });
+    r++;
+    sh.set(r, 2, 'RESEÑA', S.etqBorde); sh.set(r, 3, mp.resena || '', S.txt); sh.merge(r, 3, r, 8); sh.heights[r] = Math.min(120, 18 + Math.ceil((mp.resena || '').length / 120) * 14); r++;
+    mp.objetivos.filter((o) => o.trim()).forEach((o, i) => { sh.set(r, 2, `OBJETIVO ${i + 1}`, S.etqBorde); sh.set(r, 3, o, S.txt); sh.merge(r, 3, r, 8); r++; });
+    r++;
+    const H = ['PROCESO', 'ACTIVIDAD / TRABAJO', 'TAREA', 'FRECUENCIA (RUTINARIA / NO RUTINARIA)', 'LUGAR', 'CARGO', 'N° PERSONAS EN LA TAREA'];
+    H.forEach((t, i) => sh.set(r, 2 + i, t, S.hdr)); sh.heights[r] = 44;
+    const r0 = r; r++;
+    for (const p of mp.procesos) {
+      const rp = r;
+      for (const a of p.actividades) {
+        const ra = r;
+        for (const t of a.tareas) {
+          const rt = r;
+          const cs = t.cargos.length ? t.cargos : [null];
+          cs.forEach((tc) => {
+            const c = tc && cargoDe(mp, tc.cargoId);
+            sh.set(r, 2, p.nombre, S.txt); sh.set(r, 3, a.nombre, S.txt); sh.set(r, 4, t.nombre, S.txt);
+            sh.set(r, 5, FREC[t.frecuencia] || 'Rutinaria', S.centro); sh.set(r, 6, t.lugar || '', S.txt);
+            sh.set(r, 7, c ? c.nombre : '', S.txt); sh.set(r, 8, tc && tc.n !== '' ? +tc.n || tc.n : '', S.centro);
+            r++;
+          });
+          if (r - 1 > rt) for (const col of [4, 5, 6]) sh.merge(rt, col, r - 1, col);
+        }
+        if (r - 1 > ra) sh.merge(ra, 3, r - 1, 3);
+      }
+      if (r - 1 > rp) sh.merge(rp, 2, r - 1, 2);
+    }
+    if (r === r0 + 1) { sh.set(r, 2, 'Sin tareas registradas', S.nota); r++; }
+    sh.autoFilter = `B${r0}:H${Math.max(r0 + 1, r - 1)}`;
+    sh.printTitles = `${r0}:$${r0}`;
+    r += 1;
+    sh.set(r, 2, 'TRAZABILIDAD', S.sub); sh.merge(r, 2, r, 8); r++;
+    const F = [['REALIZÓ', mp.firmas.realizo], ['REVISÓ', mp.firmas.reviso], ['APROBÓ', mp.firmas.aprobo]];
+    F.forEach(([k, f], i) => {
+      const [c1, c2] = [[2, 3], [4, 6], [7, 8]][i];
+      sh.set(r, c1, k, S.sub); sh.merge(r, c1, r, c2);
+      sh.set(r + 1, c1, `NOMBRE: ${f.nombre || ''}`, S.txt); sh.merge(r + 1, c1, r + 1, c2);
+      sh.set(r + 2, c1, `CARGO: ${f.cargo || ''}`, S.txt); sh.merge(r + 2, c1, r + 2, c2);
+      sh.set(r + 3, c1, 'FIRMA:', S.txt); sh.merge(r + 3, c1, r + 3, c2); sh.heights[r + 3] = 34;
+      sh.set(r + 4, c1, `FECHA: ${fecha(f.fecha) || ''}`, S.txt); sh.merge(r + 4, c1, r + 4, c2);
+    });
+    r += 6;
+    sh.set(r, 2, `Generado con la Plataforma SST ICV · mapa de procesos con los campos del SIGO-P-006 REV06 · ${new Date().toLocaleString('es-CL')}`, S.nota); sh.merge(r, 2, r, 8);
+
+    const sd = XL.newSheet('Dotación');
+    sd.cols = [{ w: 2 }, { w: 34 }, { w: 12 }, { w: 12 }, { w: 12 }, { w: 12 }, { w: 16 }];
+    sd.set(2, 2, 'Dotación por cargo', S.titulo); sd.heights[2] = 46;
+    EXP.ponerLogo(sd, 6, 2, 52, 20, 3);
+    ['CARGO', 'N° PERSONAS', 'FEMENINO', 'MASCULINO', 'NO BINARIO', 'ESPECIALMENTE SENSIBLES'].forEach((t, i) => sd.set(4, 2 + i, t, S.hdr)); sd.heights[4] = 30;
+    let rd = 5;
+    const nn = (v) => (v === '' || v == null ? '' : int(v));
+    mp.cargos.forEach((c) => { sd.set(rd, 2, c.nombre, S.txt); ['n', 'f', 'm', 'nb', 'sensibles'].forEach((k, i) => sd.set(rd, 3 + i, nn(c[k]), S.centro)); rd++; });
+    const T = totales(mp);
+    sd.set(rd, 2, 'TOTAL', S.etqBorde); ['n', 'f', 'm', 'nb', 'sensibles'].forEach((k, i) => sd.set(rd, 3 + i, T[k], S.etqBorde)); rd += 2;
+    sd.set(rd, 2, 'DISTRIBUCIÓN POR EDAD', S.hdr); sd.set(rd, 3, 'N° PERSONAS', S.hdr); rd++;
+    mp.edades.filter((e) => e.tramo || e.n).forEach((e) => { sd.set(rd, 2, e.tramo, S.txt); sd.set(rd, 3, nn(e.n), S.centro); rd++; });
+    sd.set(rd + 1, 2, 'Solo cantidades: el mapa no registra nombres ni datos de salud.', S.nota);
+
+    const sc = XL.newSheet('Hoja de control');
+    sc.cols = [{ w: 3 }, { w: 10 }, { w: 80 }, { w: 14 }];
+    sc.set(2, 2, 'Hoja de control de cambio y revisión', S.titulo); sc.heights[2] = 24; sc.heights[3] = 24;
+    EXP.ponerLogo(sc, 4, 2, 58, 10, 2);
+    sc.set(3, 2, `${mp.codigo || 'SIGO-F-011'} · ${mp.nombre}`, S.nota);
+    sc.set(4, 2, 'REV', S.hdr); sc.set(4, 3, 'Motivo del cambio o revisión', S.hdr); sc.set(4, 4, 'Fecha', S.hdr);
+    mp.cambios.forEach((c, i) => { sc.set(5 + i, 2, c.rev, S.centro); sc.set(5 + i, 3, c.motivo, S.txt); sc.set(5 + i, 4, fecha(c.fecha), S.centro); });
+    return XL.writeWorkbook([sc, sh, sd], { title: `Mapa de procesos ${mp.nombre}`, activeTab: 1 });
+  }
+
+  // ------------------------------------------------------------
+  //  Acciones
+  // ------------------------------------------------------------
+  const acciones = {
+    async 'map-nuevo'() {
+      const r = await modal({
+        titulo: 'Nuevo mapa de procesos',
+        html: `<div class="campo"><label>Nombre del mapa *</label><input data-campo-modal="nombre" placeholder="Ej.: Mapa de procesos Operaciones Mina"></div>
+          <div class="campo"><label>Área</label><input data-campo-modal="area" list="dl-mpn-area" value="Operaciones"><datalist id="dl-mpn-area">${[...new Set(st.matrices.map((m) => m.area).filter(Boolean))].map((a) => `<option value="${esc(a)}">`).join('')}</datalist></div><span class="err-modal alerta-fila"></span>`,
+        botones: [{ texto: 'Cancelar', valor: null }, { texto: 'Crear mapa', clase: 'prim', valor: 'datos', validar: (d) => (!d.nombre.trim() ? { campo: 'nombre', msg: 'Falta el nombre del mapa.' } : null) }],
+      });
+      if (!r) return;
+      const mp = mapaVacio(r.nombre.trim(), r.area.trim() || 'Operaciones');
+      const m0 = st.matrices.find((m) => norm(m.area) === norm(mp.area) && (m.gerencia || m.superintendencia));
+      if (m0) Object.assign(mp.org, { division: m0.division || 'DMH', gerencia: m0.gerencia || '', superintendencia: m0.superintendencia || '' });
+      mp.procesos.push({ id: uid(), nombre: '', actividades: [{ id: uid(), nombre: '', tareas: [] }] });
+      st.mapas.push(mp);
+      guardar();
+      ir(`mapa/${mp.id}/procesos`);
+    },
+    'map-desde-miper': () => desdeMiper(),
+    'map-excel'(el, ds) { const mp = mapaDe(ds.mp); if (mp) descargar(libroMapa(mp), nombreArchivo(`${mp.codigo || 'SIGO-F-011'} ${/^mapa de procesos/i.test(mp.nombre) ? '' : 'Mapa de procesos '}${mp.nombre} Rev ${mp.revision}${mp.estado !== 'vigente' ? ' BORRADOR' : ''}.xlsx`)); },
+    'map-proc-nuevo'(el, ds) { const mp = mapaDe(ds.mp); mp.procesos.push({ id: uid(), nombre: '', actividades: [{ id: uid(), nombre: '', tareas: [] }] }); tocar(mp, 'Agrega un proceso'); guardar(); render(); },
+    'map-act-nueva'(el, ds) { const mp = mapaDe(ds.mp); const p = mp.procesos.find((x) => x.id === ds.x); p.actividades.push({ id: uid(), nombre: '', tareas: [] }); tocar(mp); guardar(); render(); },
+    'map-tarea-nueva'(el, ds) {
+      const mp = mapaDe(ds.mp);
+      for (const p of mp.procesos) { const a = p.actividades.find((x) => x.id === ds.x); if (a) a.tareas.push({ id: uid(), nombre: '', frecuencia: 'rutinaria', lugar: '', cargos: mp.cargos.length === 1 ? [{ cargoId: mp.cargos[0].id, n: '' }] : [] }); }
+      tocar(mp); guardar(); render();
+    },
+    'map-tc-nuevo'(el, ds) { const mp = mapaDe(ds.mp); const x = buscarTarea(mp, ds.t); if (x) x.t.cargos.push({ cargoId: '', n: '' }); tocar(mp); guardar(); render(); },
+    'map-tc-borrar'(el, ds) { const mp = mapaDe(ds.mp); const x = buscarTarea(mp, ds.t); if (x) x.t.cargos.splice(+ds.i, 1); tocar(mp); guardar(); render(); },
+    async 'map-cargo-nuevo'(el, ds) {
+      const mp = mapaDe(ds.mp);
+      const nom = await pedirTexto('Nuevo cargo', 'Nombre del cargo', '', 'Ej.: Operador de bulldozer', true);
+      if (!nom || !nom.trim()) return;
+      nuevoCargo(mp, nom); tocar(mp, `Agrega el cargo «${nom.trim()}»`); guardar(); render();
+    },
+    'map-edad-nueva'(el, ds) { const mp = mapaDe(ds.mp); mp.edades.push({ tramo: '', n: '' }); guardar(); render(); },
+    'map-obj-nuevo'(el, ds) { const mp = mapaDe(ds.mp); mp.objetivos.push(''); guardar(); render(); },
+    'map-cambio-nuevo'(el, ds) { const mp = mapaDe(ds.mp); mp.cambios.push({ rev: '', motivo: '', fecha: hoyISO() }); guardar(); render(); },
+    'map-mover'(el, ds) {
+      const mp = mapaDe(ds.mp); const i = mp.procesos.findIndex((x) => x.id === ds.p); const j = i + +ds.d;
+      if (i < 0 || j < 0 || j >= mp.procesos.length) return;
+      [mp.procesos[i], mp.procesos[j]] = [mp.procesos[j], mp.procesos[i]]; tocar(mp); guardar(); render();
+    },
+    async 'map-borrar'(el, ds) {
+      const mp = mapaDe(ds.mp); const t = ds.tipo, x = ds.x;
+      if (t === 'p') {
+        const p = mp.procesos.find((y) => y.id === x); const n = p.actividades.reduce((s, a) => s + a.tareas.length, 0);
+        if (n && !(await confirmar('Quitar proceso', `Se quitará el proceso «${esc(p.nombre || 'sin nombre')}» con ${n} tarea(s). Las MIPER ya creadas no cambian.`, 'Quitar', 'peligro'))) return;
+        mp.procesos = mp.procesos.filter((y) => y.id !== x);
+      } else if (t === 'a') {
+        for (const p of mp.procesos) {
+          const a = p.actividades.find((y) => y.id === x); if (!a) continue;
+          if (a.tareas.length && !(await confirmar('Quitar actividad', `Se quitará la actividad «${esc(a.nombre || 'sin nombre')}» con ${a.tareas.length} tarea(s).`, 'Quitar', 'peligro'))) return;
+          p.actividades = p.actividades.filter((y) => y.id !== x);
+        }
+      } else if (t === 't') { for (const p of mp.procesos) for (const a of p.actividades) a.tareas = a.tareas.filter((y) => y.id !== x); }
+      else if (t === 'c') {
+        const c = cargoDe(mp, x); const uso = tareas(mp).filter(({ t: tt }) => tt.cargos.some((tc) => tc.cargoId === x)).length;
+        if (uso && !(await confirmar('Quitar cargo', `El cargo «${esc(c.nombre)}» está en ${uso} tarea(s). Se quitará también de ellas.`, 'Quitar', 'peligro'))) return;
+        mp.cargos = mp.cargos.filter((y) => y.id !== x);
+        tareas(mp).forEach(({ t: tt }) => { tt.cargos = tt.cargos.filter((tc) => tc.cargoId !== x); });
+      } else if (t === 'e') mp.edades.splice(+x, 1);
+      else if (t === 'obj') mp.objetivos.splice(+x, 1);
+      else if (t === 'cb') mp.cambios.splice(+x, 1);
+      tocar(mp); guardar(); render();
+    },
+    async 'map-eliminar'(el, ds) {
+      const mp = mapaDe(ds.mp);
+      if (!(await confirmar('Eliminar mapa', `Se eliminará el mapa «${esc(mp.nombre)}» de este navegador. Las MIPER creadas desde él no se borran.`, 'Eliminar', 'peligro'))) return;
+      st.mapas = st.mapas.filter((y) => y.id !== mp.id);
+      st.matrices.forEach((m) => { if (m.mapaId === mp.id) delete m.mapaId; });
+      guardar(); ir('mapas');
+    },
+    'map-crear-miper'(el, ds) { const mp = mapaDe(ds.mp); if (mp) crearMiper(mp, ds.p); },
+    'map-traer'(el, ds) {
+      const mp = mapaDe(ds.mp); const m = A.matriz(ds.m); const t = m && m.tareas.find((x) => x.id === ds.t);
+      if (!mp || !t) return;
+      traerAlMapa(mp, m, t); guardar(); render(); toast('Tarea agregada al mapa.');
+    },
+    'tareas-del-mapa'(el, ds) { const m = A.matriz(ds.id); if (m) tareasDelMapa(m); },
+  };
+
+  // Pendiente: tareas del mapa vigente sin MIPER
+  function pendientes(add) {
+    st.mapas.forEach((mp) => {
+      const c = cobertura(mp);
+      const sin = c.total - c.con;
+      if (mp.estado === 'vigente' && sin > 0) add({ modulo: 'MIPER', area: mp.area || '', prioridad: 'Media', titulo: `${sin} tarea(s) del mapa «${mp.nombre}» sin MIPER`, detalle: 'El mapa de procesos vigente tiene tareas que aún no están evaluadas en una MIPER.', accion: 'Ver cobertura', h: `mapa/${mp.id}/cobertura` });
+    });
+  }
+
+  A.registrar({
+    vistas: { mapas: vMapas, mapa: vMapa },
+    acciones, input: onInput, change: onChange,
+    contadores: { mapas: () => st.mapas.reduce((s, mp) => s + (mp.estado === 'vigente' ? cobertura(mp).total - cobertura(mp).con : 0), 0) },
+  });
+
+  return { mapaVacio, items, tareas, totales, cobertura, sugerencias, avisoMatriz, libroMapa, tareasDelMapa, crearMiper, FREC };
 })();
 
 /* ============================================================
