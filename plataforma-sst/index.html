@@ -1240,7 +1240,7 @@ const XL = (() => {
   function newSheet(name) {
     const rows = new Map();
     return {
-      name, cols: [], rows, merges: [], heights: {}, freeze: null, autoFilter: null,
+      name, cols: [], rows, merges: [], heights: {}, freeze: null, autoFilter: null, images: [],
       set(r, c, v, s = 0) {
         if (!rows.has(r)) rows.set(r, new Map());
         rows.get(r).set(c, { v, s });
@@ -1295,18 +1295,37 @@ const XL = (() => {
     }
     x += '<pageMargins left="0.3" right="0.3" top="0.4" bottom="0.4" header="0.2" footer="0.2"/>';
     x += '<pageSetup orientation="landscape" paperSize="5" fitToHeight="0"/>';
+    if (sh.images && sh.images.length) x += '<drawing r:id="rIdDr1"/>';
     x += '</worksheet>';
     return x;
   }
 
+  // Imágenes PNG ancladas a una celda: sheet.images = [{ png: Uint8Array, col, row, ancho, alto, dx, dy }]
+  // col/row en base 1; ancho/alto/dx/dy en píxeles (96 ppp).
+  const EMU = 9525;
+  function drawingXml(imgs) {
+    let x = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">';
+    imgs.forEach((im, i) => {
+      x += `<xdr:oneCellAnchor><xdr:from><xdr:col>${im.col - 1}</xdr:col><xdr:colOff>${Math.round((im.dx || 0) * EMU)}</xdr:colOff><xdr:row>${im.row - 1}</xdr:row><xdr:rowOff>${Math.round((im.dy || 0) * EMU)}</xdr:rowOff></xdr:from>`;
+      x += `<xdr:ext cx="${Math.round(im.ancho * EMU)}" cy="${Math.round(im.alto * EMU)}"/>`;
+      x += `<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="${i + 2}" name="${esc(im.nombre || 'Logo ICV')}" descr="${esc(im.nombre || 'Logo ICV')}"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr>`;
+      x += `<xdr:blipFill><a:blip r:embed="rIdImg${i + 1}"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill>`;
+      x += `<xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${Math.round(im.ancho * EMU)}" cy="${Math.round(im.alto * EMU)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor>`;
+    });
+    return x + '</xdr:wsDr>';
+  }
+
   function writeWorkbook(sheets, meta = {}) {
+    const conImg = sheets.map((s, i) => (s.images && s.images.length ? i : -1)).filter((i) => i >= 0);
     const ct = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
 <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
 <Default Extension="xml" ContentType="application/xml"/>
+${conImg.length ? '<Default Extension="png" ContentType="image/png"/>' : ''}
 <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
 <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
 ${sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('\n')}
+${conImg.map((i) => `<Override PartName="/xl/drawings/drawing${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>`).join('\n')}
 <Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>
 </Types>`;
     const rootRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -1345,6 +1364,15 @@ ${sheets.map((s, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.open
       { name: 'xl/styles.xml', data: STYLES_XML },
       ...sheets.map((s, i) => ({ name: `xl/worksheets/sheet${i + 1}.xml`, data: sheetXml(s) })),
     ];
+    const RELS = 'http://schemas.openxmlformats.org/package/2006/relationships';
+    const T = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/';
+    for (const i of conImg) {
+      const imgs = sheets[i].images;
+      entries.push({ name: `xl/worksheets/_rels/sheet${i + 1}.xml.rels`, data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="${RELS}"><Relationship Id="rIdDr1" Type="${T}drawing" Target="../drawings/drawing${i + 1}.xml"/></Relationships>` });
+      entries.push({ name: `xl/drawings/drawing${i + 1}.xml`, data: drawingXml(imgs) });
+      entries.push({ name: `xl/drawings/_rels/drawing${i + 1}.xml.rels`, data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="${RELS}">${imgs.map((im, k) => `<Relationship Id="rIdImg${k + 1}" Type="${T}image" Target="../media/imagen${i + 1}_${k + 1}.png"/>`).join('')}</Relationships>` });
+      imgs.forEach((im, k) => entries.push({ name: `xl/media/imagen${i + 1}_${k + 1}.png`, data: im.png }));
+    }
     return zip(entries);
   }
 
@@ -3141,6 +3169,20 @@ const EXP = (() => {
     const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
     return m ? `${m[3]}-${m[2]}-${m[1]}` : iso;
   }
+  // Logo ICV (310×192) para el encabezado de las hojas del SIGO-F-006
+  let logoCache = null;
+  function logoPng() {
+    if (logoCache) return logoCache;
+    if (typeof LOGO_B64 !== 'string' || !LOGO_B64) return null;
+    const bin = atob(LOGO_B64);
+    const u = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+    return (logoCache = u);
+  }
+  function ponerLogo(sh, col, row, alto, dx = 4, dy = 4) {
+    const png = logoPng();
+    if (png) sh.images.push({ png, col, row, alto, ancho: Math.round(alto * 310 / 192), dx, dy, nombre: 'Logo ICV' });
+  }
   function num(v) {
     const n = Number(v);
     return v !== '' && v != null && isFinite(n) ? n : (v || 'NA');
@@ -3150,6 +3192,8 @@ const EXP = (() => {
     const sh = XL.newSheet('Hoja de control de cambio y rev');
     sh.cols = [{ w: 3 }, { w: 10 }, { w: 80 }, { w: 14 }];
     sh.set(2, 2, 'Hoja de control de cambio y revisión', S.titulo);
+    sh.heights[2] = 24; sh.heights[3] = 24;
+    ponerLogo(sh, 4, 2, 58, 10, 2);
     sh.set(3, 2, `${m.codigo || 'SIGO-F-006'} · MIPER ${m.nombre}`, S.nota);
     sh.set(4, 2, 'REV', S.hdr); sh.set(4, 3, 'Motivo del cambio o revisión', S.hdr); sh.set(4, 4, 'Fecha', S.hdr);
     m.cambios.forEach((c, i) => {
@@ -3163,8 +3207,11 @@ const EXP = (() => {
     const sh = XL.newSheet('MIPER');
     const anchos = [2, 16, 18, 22, 18, 10, 30, 14, 22, 26, 8, 8, 12, 13, 60, 18, 8, 8, 12, 13, 26];
     sh.cols = anchos.map((w) => ({ w }));
-    sh.set(2, 2, 'MATRIZ DE IDENTIFICACIÓN DE PELIGROS Y EVALUACIÓN DE RIESGOS', S.titulo);
-    sh.merge(2, 2, 4, 18);
+    sh.set(2, 2, '', 0); sh.merge(2, 2, 4, 3);
+    ponerLogo(sh, 2, 2, 72, 8, 4);
+    sh.set(2, 4, 'MATRIZ DE IDENTIFICACIÓN DE PELIGROS Y EVALUACIÓN DE RIESGOS', S.titulo);
+    sh.merge(2, 4, 4, 18);
+    sh.heights[2] = 22; sh.heights[3] = 22; sh.heights[4] = 22;
     const ver = Number(m.versionFormato) >= 9 ? m.versionFormato : '9';
     const ficha = [['Código:', m.codigo || 'SIGO-F-006'], ['Versión:', ver], ['Fecha:', fechaCL(m.fechaFormato) || ''], ['Revisión:', m.revision]];
     ficha.forEach(([k, v], i) => { sh.set(2 + i, 20, k, S.etqBorde); sh.set(2 + i, 21, v, S.txt); });
@@ -3250,6 +3297,8 @@ const EXP = (() => {
     const sh = XL.newSheet('CONTROLES');
     sh.cols = [{ w: 2 }, { w: 10 }, { w: 40 }, { w: 10 }, { w: 70 }, { w: 10 }];
     sh.set(2, 2, 'Controles críticos aplicados en esta matriz', S.titulo);
+    sh.heights[2] = 46;
+    ponerLogo(sh, 5, 2, 52, 400, 3);
     ['RF', 'Riesgo de fatalidad', 'Control', 'Descripción', 'Filas'].forEach((t, i) => sh.set(4, 2 + i, t, S.hdr));
     const uso = new Map();
     for (const f of m.filas) for (const b of f.rcs || []) for (const x of [...b.ccp, ...b.ccm]) {
@@ -3562,7 +3611,7 @@ ${h('Heading3', 'heading 3', 20, GRIS, 140, 2)}
    ============================================================ */
 (() => {
   'use strict';
-  const VERSION_APP = '3.9';
+  const VERSION_APP = '3.9.1';
 
   // ---------------- estado ----------------
   const st = {
