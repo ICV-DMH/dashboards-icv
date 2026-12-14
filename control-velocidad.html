@@ -427,7 +427,7 @@ el('btnDetXls').onclick=function(){
 };
 
 /* ================= Checklist pre-uso: cruce de conductor ================= */
-var FLOTA=['TPSD-89','TTHX-66','VCLP-75','VCTG-46','VHWF-69','VHWG-14','VHWG-15','VHWG-18','VHXT-70','VHXT-72','VHXT-74','VHXT-93','VKLT-36'];
+var FLOTA=['TPSD-89','TTHX-66','VCLP-75','VCTG-46','VHWF-69','VHWG-14','VHWG-15','VHWG-18','VHXT-70','VHXT-72','VHXT-74','VHXT-93','VKLT-36','VVSL-57'];
 var CK=[],CKINFO=null,VENTANA_H=14,POST_H=3;
 function normPat(s){return String(s==null?'':s).toUpperCase().replace(/[^A-Z0-9]/g,'');}
 function lev(a,b){var d=[];for(var j=0;j<=b.length;j++)d[j]=j;for(var i=1;i<=a.length;i++){var p=d.slice();d[0]=i;for(var j=1;j<=b.length;j++)d[j]=Math.min(p[j]+1,d[j-1]+1,p[j-1]+(a[i-1]!==b[j-1]?1:0));}return d[b.length];}
