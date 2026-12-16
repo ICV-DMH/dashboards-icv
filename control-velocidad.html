@@ -157,8 +157,8 @@
       <div class="stnum" id="stn1">1</div>
       <div class="stbody">
         <div class="sttit">Reporte de velocidad · MiGPS (Salfa)</div>
-        <div class="stdesc">Excel “Velocidad sobre la Máxima”, exportado con umbral <b>mayor a 50 km/h</b> en tramos de 1 a 3 días. Puedes cargar varios a la vez.</div>
-        <div class="btns"><label class="b primary" id="btnUpload" for="file" tabindex="0">⬆ Cargar reporte (.xls)</label><button class="b warn" id="btnReset" title="Quitar todos los reportes cargados">✕ Quitar</button></div>
+        <div class="stdesc">En la plataforma nueva: <b>Reportes → Velocidad → Filtro</b>, Condición <b>Superior o igual a 50 km/h</b>, pega las patentes en <b>Listado de patentes</b> (así acepta hasta 32 días; sin patentes solo 8) → <b>Filtrar → Descargar → Excel</b>. También lee el .xls de la plataforma anterior. Puedes cargar varios a la vez.</div>
+        <div class="btns"><a class="b" id="btnSalfa" href="https://salfarent.migps.com/report/speed/list" target="_blank" rel="noopener">↗ Abrir MiGPS</a><button class="b" id="btnPats" title="Copia las 14 patentes para pegarlas en Listado de patentes">⧉ Copiar patentes</button><label class="b primary" id="btnUpload" for="file" tabindex="0">⬆ Cargar reporte (.xlsx)</label><button class="b warn" id="btnReset" title="Quitar todos los reportes cargados">✕ Quitar</button></div>
         <div class="ststat" id="st1">Pendiente</div>
       </div>
     </div>
@@ -206,7 +206,7 @@
         <button class="b" id="btnCkRes2" title="Descarga un Excel con el resumen de los checklist cargados">⤓ Resumen checklist (.xlsx)</button>
       </div>
     </div>
-    <input type="file" id="file" accept=".xls,.xlsx,.html,.htm" multiple>
+    <input type="file" id="file" accept=".xls,.xlsx,.csv,.html,.htm" multiple>
   </div>
   <div id="loadMsg" class="loadmsg" hidden></div>
 
@@ -319,7 +319,7 @@ if(HAS_DRAW)map.on(L.Draw.Event.CREATED,function(e){el('btnDraw').classList.remo
 
 function pip(lat,lon,poly){var inside=false;for(var i=0,j=poly.length-1;i<poly.length;j=i++){var yi=poly[i][0],xi=poly[i][1],yj=poly[j][0],xj=poly[j][1];var inter=((yi>lat)!=(yj>lat))&&(lon<(xj-xi)*(lat-yi)/(yj-yi)+xi);if(inter)inside=!inside;}return inside;}
 function enFaena(lat,lon){var poly=currentPolyLL();return poly?pip(lat,lon,poly):false;}
-function parseFecha(s){var m=/(\d{2})-(\d{2})-(\d{4})\s+(\d{2}):(\d{2})/.exec(s||'');return m?new Date(+m[3],+m[2]-1,+m[1],+m[4],+m[5]):null;}
+function parseFecha(s){var m=/(\d{2})-(\d{2})-(\d{4})\s+(\d{2}):(\d{2})(?::(\d{2}))?/.exec(s||'');return m?new Date(+m[3],+m[2]-1,+m[1],+m[4],+m[5],+(m[6]||0)):null;}
 
 function render(){
   var limF=+el('limFaena').value, limO=+el('limFuera').value, gap=+el('gapMin').value*60000;
@@ -498,7 +498,7 @@ function procesarChecklist(text,nombre){
   }
   return {ck:out,info:info};
 }
-function esChecklist(f){return /\.(csv|zip|txt|xlsx)$/i.test(f.name||'');}
+function esChecklist(f){var n=f.name||'';if(/velocidad|reporte_?vel|sobre_?la_?m/i.test(n))return false;return /\.(csv|zip|txt|xlsx)$/i.test(n);}
 function filasXlsx(buf){var wb=XLSX.read(buf,{type:'array',cellDates:true});var ws=wb.Sheets[wb.SheetNames[0]];
   var z=function(n){return(n<10?'0':'')+n;};
   return XLSX.utils.sheet_to_json(ws,{header:1,raw:true,defval:''}).map(function(r){return r.map(function(v){
@@ -721,7 +721,7 @@ function hojaMapas(epis,sub){
 /* ================= Tránsitos completos (con y sin exceso) ================= */
 var GAP_TRANSITO_MIN=15;
 function exportarTransitos(){
-  if(!PUNTOS.length||USANDO_EJEMPLO){msg('Primero carga el reporte "Velocidad sobre la Máxima" de MiGPS en el paso 1 (y el checklist en el paso 2 para saber quién manejaba).','err');return;}
+  if(!PUNTOS.length||USANDO_EJEMPLO){msg('Primero carga el reporte de velocidad de MiGPS en el paso 1 (y el checklist en el paso 2 para saber quién manejaba).','err');return;}
   var pts=PUNTOS.slice().sort(function(a,b){return a.patente<b.patente?-1:a.patente>b.patente?1:(a._t-b._t)||(a._ix-b._ix);});
   var TR=[],cur=null,gap=GAP_TRANSITO_MIN*60000;
   pts.forEach(function(p){if(cur&&cur.patente===p.patente&&p._t-cur.fin._t<=gap){cur.pts.push(p);cur.fin=p;}else{cur={patente:p.patente,pts:[p],ini:p,fin:p};TR.push(cur);}});
@@ -744,7 +744,7 @@ function exportarTransitos(){
   var per=all[0].fecha+' al '+all[all.length-1].fecha;var sub=subICV('Control de velocidad camionetas · MiGPS × checklist pre-uso · '+per);
   var hojas=[
     {name:'Resumen',title:'TRÁNSITOS COMPLETOS · CONTROL DE VELOCIDAD CAMIONETAS',sub:sub,widths:[46,22,22,60],blocks:[
-      {type:'kv',title:'PERÍODO Y FUENTES',head:['Dato','Detalle'],rows:[['Período con datos',per],['Reporte MiGPS','Velocidad sobre la Máxima (detalle) · '+all.length+' registros'],['Checklist pre-uso',CK.length?(CK.length+' registros'+(CKINFO&&CKINFO.archivo?' · '+CKINFO.archivo:'')):'No cargado (sin conductores)'],['Límites aplicados',limF+' km/h en faena · '+limO+' km/h en ruta']]},
+      {type:'kv',title:'PERÍODO Y FUENTES',head:['Dato','Detalle'],rows:[['Período con datos',per],['Reporte MiGPS','Reporte de velocidad (detalle) · '+all.length+' registros'],['Checklist pre-uso',CK.length?(CK.length+' registros'+(CKINFO&&CKINFO.archivo?' · '+CKINFO.archivo:'')):'No cargado (sin conductores)'],['Límites aplicados',limF+' km/h en faena · '+limO+' km/h en ruta']]},
       {type:'kv',title:'INDICADORES',head:['Indicador','Valor'],rows:[['Tránsitos',rowsT.length],['Tránsitos con exceso',conEx],['Tránsitos sin exceso',rowsT.length-conEx],['Episodios de exceso',rowsE.length],['Registros GPS',all.length],['Tránsitos con conductor por checklist previo',rowsT.filter(function(r){return r[13]==='Checklist previo';}).length],['Tránsitos con conductor probable',rowsT.filter(function(r){return r[13].indexOf('Probable')===0;}).length],['Tránsitos sin checklist',rowsT.filter(function(r){return r[13]==='Sin checklist';}).length]],hi:function(d){return d[0]==='Tránsitos con exceso';}},
       {type:'kv',title:'QUIÉN SOBREPASÓ LA VELOCIDAD',head:['Conductor','Episodios de exceso'],rows:Object.keys(quien).length?Object.keys(quien).sort(function(a,b){return quien[b]-quien[a];}).map(function(k){return [k,quien[k]];}):[['Sin excesos en el período',0]]},
       {type:'table',title:'POR CAMIONETA',head:['Patente','Tránsitos','Con exceso','Conductores (checklist)'],boldFirst:true,left:[3],wrap:[3],rows:Object.keys(pc).sort(function(a,b){return pc[b].e-pc[a].e||pc[b].n-pc[a].n;}).map(function(p){return [p,pc[p].n,pc[p].e,Object.keys(pc[p].c).sort().join(', ')||'Sin checklist'];}),flag:function(d){return d[2]>0;},redCols:[2]},
@@ -893,8 +893,12 @@ function verEpisodio(i,tr){
 ['limFaena','limFuera','gapMin'].forEach(function(id){el(id).addEventListener('input',function(){render();saveState();});});
 
 function fmtFecha(v){
-  if(v instanceof Date){var z=function(n){return(n<10?'0':'')+n;};return z(v.getDate())+'-'+z(v.getMonth()+1)+'-'+v.getFullYear()+' '+z(v.getHours())+':'+z(v.getMinutes());}
-  return String(v==null?'':v).trim();
+  var z=function(n){return(n<10?'0':'')+n;};
+  if(v instanceof Date){var ss=v.getSeconds();return z(v.getDate())+'-'+z(v.getMonth()+1)+'-'+v.getFullYear()+' '+z(v.getHours())+':'+z(v.getMinutes())+(ss?':'+z(ss):'');}
+  var t=String(v==null?'':v).replace(/\s*hrs?\.?\s*$/i,'').trim();
+  var m=/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?/.exec(t); // plataforma nueva: 15/12/2026 22:41:28
+  if(m)return z(+m[1])+'-'+z(+m[2])+'-'+m[3]+' '+z(+m[4])+':'+m[5]+(m[6]?':'+m[6]:'');
+  return t;
 }
 function rangoPedido(rows){var ini=null,fin=null;
   rows.forEach(function(a){for(var i=0;i<a.length;i++){var t=String(a[i]==null?'':a[i]).trim().toLowerCase();
@@ -909,7 +913,9 @@ function filasDesdeTabla(rows){ // rows: arrays de celdas (texto o valores)
     if(j.indexOf('latitud')>=0&&j.indexOf('longitud')>=0){hIdx=i;cols.mov=0;cols.pat=j.indexOf('patente');
       cols.fec=j.findIndex(function(x){return x.indexOf('fecha')>=0;});cols.vel=j.findIndex(function(x){return x.indexOf('km/h')>=0||x==='velocidad';});
       cols.ubi=j.indexOf('ubicación')>=0?j.indexOf('ubicación'):j.indexOf('ubicacion');cols.lat=j.indexOf('latitud');cols.lon=j.indexOf('longitud');
-      cols.cond=j.indexOf('conductor');cols.zona=j.indexOf('zona');cols.g=[1,2,3,4].map(function(n){return j.indexOf('grupo '+n);});break;}
+      cols.cond=j.indexOf('conductor');cols.zona=j.indexOf('zona')>=0?j.indexOf('zona'):j.indexOf('zonas');cols.g=[1,2,3,4].map(function(n){return j.indexOf('grupo '+n);});
+      cols.imei=j.indexOf('imei');if(cols.imei===0)cols.mov=cols.pat; // plataforma nueva: la 1a columna es el IMEI del GPS
+      cols.cond1=cols.cond>=0&&j[cols.cond+1]!=='';break;} // anterior: Conductor ocupa 2 columnas (RUT | nombre); nueva: 1 columna
   }
   if(hIdx<0)return {err:'No encontré la fila de encabezado con las columnas Latitud y Longitud.'};
   var out=[];
@@ -917,14 +923,34 @@ function filasDesdeTabla(rows){ // rows: arrays de celdas (texto o valores)
     var c=rows[r];if(!c||c.length<=cols.lon)continue;
     var la=coord(c[cols.lat]),lo=coord(c[cols.lon]);if(la===null||lo===null)continue;
     var kmh=parseInt(String(c[cols.vel]==null?'':c[cols.vel]).replace(/[^\d]/g,''),10);if(isNaN(kmh))continue;
-    var pat=String(c[cols.pat]||c[cols.mov]||'').trim();
+    var pat=patFlota(String(c[cols.pat]||c[cols.mov]||'').trim());
     var sv=function(ix){return ix>=0&&c[ix]!=null?String(c[ix]).trim():'';};
-    out.push({movil:String(c[cols.mov]||pat).trim(),patente:pat,fecha:fmtFecha(c[cols.fec]),kmh:kmh,lat:la,lon:lo,ubic:String(c[cols.ubi]||'').trim(),
-      rut:sv(cols.cond),nombre:cols.cond>=0?sv(cols.cond+1):'',zona:sv(cols.zona),grupos:cols.g.map(sv),
+    var ub=String(c[cols.ubi]||'').trim();if(/^ver (en )?mapa$/i.test(ub))ub='';
+    var nom=cols.cond1?sv(cols.cond):(cols.cond>=0?sv(cols.cond+1):'');if(/^sin asignaci/i.test(nom))nom='';
+    var zn=sv(cols.zona);if(/^sin zonas?$/i.test(zn))zn='';
+    out.push({movil:cols.imei===0?pat:String(c[cols.mov]||pat).trim(),patente:pat,fecha:fmtFecha(c[cols.fec]),kmh:kmh,lat:la,lon:lo,ubic:ub,imei:cols.imei>=0?sv(cols.imei):'',
+      rut:cols.cond1?'':sv(cols.cond),nombre:nom,zona:zn,grupos:cols.g.map(sv),
       raw:(c.__raw&&c.__raw.length===c.length)?c.__raw.slice():null,href:c.__href||null});
   }
-  return {pts:out,rango:rangoPedido(rows.slice(0,hIdx))};
+  var dd=dedupImei(out);
+  return {pts:dd.pts,dupGps:dd.quitados,rango:rangoPedido(rows.slice(0,hIdx))};
 }
+// Camionetas con 2 GPS (p.ej. VCTG-46): la plataforma nueva entrega las posiciones de ambos equipos.
+// Se usa el GPS con más registros como principal y del otro solo se conservan los puntos donde el principal no tiene nada a ±30 s.
+function dedupImei(pts){
+  var porPat={};pts.forEach(function(p){if(!p.imei)return;var o=porPat[p.patente]=porPat[p.patente]||{};(o[p.imei]=o[p.imei]||[]).push(p);});
+  var fuera=new Set();
+  Object.keys(porPat).forEach(function(pat){var o=porPat[pat],ims=Object.keys(o);if(ims.length<2)return;
+    ims.sort(function(a,b){return o[b].length-o[a].length;});
+    var ts=o[ims[0]].map(function(p){var d=parseFecha(p.fecha);return d?d.getTime():0;}).sort(function(a,b){return a-b;});
+    var cerca=function(t){var lo=0,hi=ts.length;while(lo<hi){var m=(lo+hi)>>1;if(ts[m]<t)lo=m+1;else hi=m;}return (lo<ts.length&&ts[lo]-t<=30000)||(lo>0&&t-ts[lo-1]<=30000);};
+    ims.slice(1).forEach(function(im){o[im].forEach(function(p){var d=parseFecha(p.fecha);if(d&&cerca(d.getTime()))fuera.add(p);else if(d)ts.splice((function(t){var lo=0,hi=ts.length;while(lo<hi){var m=(lo+hi)>>1;if(ts[m]<t)lo=m+1;else hi=m;}return lo;})(d.getTime()),0,d.getTime());});});
+  });
+  return {pts:fuera.size?pts.filter(function(p){return !fuera.has(p);}):pts,quitados:fuera.size};
+}
+// Patentes que Salfa escribe distinto que el checklist (la camioneta nueva figura como VVLS-57 en la plataforma y VVSL-57 en el formulario)
+var PAT_ALIAS={'VVLS57':'VVSL-57'};
+function patFlota(s){var n=normPat(s);if(PAT_ALIAS[n])return PAT_ALIAS[n];if(/^[A-Z]{4}\d{2}$/.test(n))return n.slice(0,4)+'-'+n.slice(4);return s;}
 function leerBuffer(buf){
   var u8=new Uint8Array(buf);var head=new TextDecoder('latin1').decode(u8.slice(0,4000)).toLowerCase();
   if(head.indexOf('<table')>=0||head.indexOf('<html')>=0||head.trim().charAt(0)==='<'){ // export original de MiGPS (tabla HTML)
@@ -960,13 +986,14 @@ function cargarArchivos(files){
       var nuevos=0,dias={};
       r.pts.forEach(function(p){var k=claveP(p);if(!vistos[k]){vistos[k]=1;base.push(p);nuevos++;}var d=p.fecha.slice(0,10);dias[d]=(dias[d]||0)+1;});
       nuevosTot+=nuevos;
-      var nd=Object.keys(dias).length, txt='<li><b>'+r.name+'</b>: '+r.pts.length+' registros'+(nuevos<r.pts.length?' ('+(r.pts.length-nuevos)+' ya estaban cargados)':'')+', con datos en '+nd+' día(s)';
+      var nd=Object.keys(dias).length, txt='<li><b>'+r.name+'</b>: '+r.pts.length+' registros'+(nuevos<r.pts.length?' ('+(r.pts.length-nuevos)+' repetidos o ya cargados, no se duplican)':'')+', con datos en '+nd+' día(s)';
       var pedidos=r.rango&&r.rango.ini&&r.rango.fin?diasEntre(r.rango.ini,r.rango.fin):null;
       if(pedidos){txt+=' de '+pedidos+' pedidos ('+r.rango.ini.slice(0,10)+' al '+r.rango.fin.slice(0,10)+')';
-        if(pedidos>=3&&nd<pedidos*0.6){hayAviso=true;txt+='. <b>Ojo: el reporte parece incompleto.</b> MiGPS corta las exportaciones largas; exporta por tramos de 1 a 3 días y cárgalos juntos';}}
+        if(pedidos>=3&&nd<pedidos*0.6){hayAviso=true;txt+='. <b>Ojo: el reporte parece incompleto.</b> MiGPS corta las exportaciones largas; exporta por tramos (máx. 8 días, o 32 con el listado de patentes) y cárgalos juntos';}}
+      if(r.dupGps)txt+=' · '+r.dupGps+' posiciones repetidas por segundo GPS descartadas';
       lineas.push(txt+'.</li>');
     });
-    if(!nuevosTot&&USANDO_EJEMPLO){msg('No se cargaron datos.<ul>'+lineas.join('')+'</ul>Usa el Excel exportado desde MiGPS (Reporte Velocidad sobre la Máxima).','err');return;}
+    if(!nuevosTot&&USANDO_EJEMPLO){msg('No se cargaron datos.<ul>'+lineas.join('')+'</ul>Usa el Excel exportado desde MiGPS (Reportes → Velocidad → Descargar → Excel).','err');return;}
     if(USANDO_EJEMPLO)RANGOS=[];res.forEach(function(r){if(r.pts&&r.pts.length&&r.rango&&r.rango.ini&&r.rango.fin)RANGOS.push(r.rango);});
     USANDO_EJEMPLO=false; PUNTOS=base;
     el('introNote').innerHTML='<b>Datos cargados:</b> '+PUNTOS.length+' registros en total. Puedes cargar más archivos y se suman sin duplicar. Con el checklist (paso 2) se identifica quién manejaba en cada registro y episodio.';
@@ -975,6 +1002,9 @@ function cargarArchivos(files){
   });
 }
 function cargarArchivo(f){cargarArchivos(f?[f]:[]);}
+el('btnPats').onclick=function(){var txt=FLOTA.map(function(p){return p==='VVSL-57'?'VVLS-57':p;}).join(',');
+  var ok=function(){msg('✓ Patentes copiadas ('+FLOTA.length+'). Pégalas en <b>Listado de patentes</b> del filtro de MiGPS.','ok');};
+  if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(txt).then(ok,function(){prompt('Copia las patentes:',txt);});else prompt('Copia las patentes:',txt);};
 el('btnReset').onclick=function(){PUNTOS=[];RANGOS=[];USANDO_EJEMPLO=false;el('introNote').innerHTML='<b>Sin datos.</b> Carga uno o varios Excel exportados desde MiGPS.';render();msg('Se quitaron todos los datos cargados.','wait');};
 el('file').addEventListener('change',function(ev){cargarArchivos(ev.target.files);ev.target.value='';});
 el('btnUpload').addEventListener('keydown',function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();el('file').click();}});
