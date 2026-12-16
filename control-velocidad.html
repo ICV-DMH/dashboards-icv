@@ -427,11 +427,11 @@ el('btnDetXls').onclick=function(){
 };
 
 /* ================= Checklist pre-uso: cruce de conductor ================= */
-var FLOTA=['TPSD-89','TTHX-66','VCLP-75','VCTG-46','VHWF-69','VHWG-14','VHWG-15','VHWG-18','VHXT-70','VHXT-72','VHXT-74','VHXT-93','VKLT-36','VVSL-57'];
+var FLOTA=['TPSD-89','TTHX-66','VCLP-75','VCTG-46','VHWF-69','VHWG-14','VHWG-15','VHWG-18','VHXT-70','VHXT-72','VHXT-74','VHXT-93','VKLT-36','VVLS-57'];
 var CK=[],CKINFO=null,VENTANA_H=14,POST_H=3;
 function normPat(s){return String(s==null?'':s).toUpperCase().replace(/[^A-Z0-9]/g,'');}
 function lev(a,b){var d=[];for(var j=0;j<=b.length;j++)d[j]=j;for(var i=1;i<=a.length;i++){var p=d.slice();d[0]=i;for(var j=1;j<=b.length;j++)d[j]=Math.min(p[j]+1,d[j-1]+1,p[j-1]+(a[i-1]!==b[j-1]?1:0));}return d[b.length];}
-function flotaMapa(){var m={};FLOTA.concat(PUNTOS.map(function(p){return p.patente;})).forEach(function(p){if(p)m[normPat(p)]=p;});return m;}
+function flotaMapa(){var m={};FLOTA.concat(PUNTOS.map(function(p){return p.patente;})).forEach(function(p){if(p)m[normPat(p)]=p;});Object.keys(PAT_ALIAS).forEach(function(k){m[k]=PAT_ALIAS[k];});return m;}
 function calzarPatente(raw,interno,F){
   var n=normPat(raw);if(F[n])return {p:F[n],how:'exacta'};
   var ks=Object.keys(F),best=99,cand=[];ks.forEach(function(k){var d=lev(n,k);if(d<best){best=d;cand=[k];}else if(d===best)cand.push(k);});
@@ -948,8 +948,8 @@ function dedupImei(pts){
   });
   return {pts:fuera.size?pts.filter(function(p){return !fuera.has(p);}):pts,quitados:fuera.size};
 }
-// Patentes que Salfa escribe distinto que el checklist (la camioneta nueva figura como VVLS-57 en la plataforma y VVSL-57 en el formulario)
-var PAT_ALIAS={'VVLS57':'VVSL-57'};
+// Patentes mal escritas en registros antiguos: la camioneta nueva es VVLS-57 (como figura en MiGPS); el formulario la tuvo como VVSL-57 hasta el 16-12-2026
+var PAT_ALIAS={'VVSL57':'VVLS-57'};
 function patFlota(s){var n=normPat(s);if(PAT_ALIAS[n])return PAT_ALIAS[n];if(/^[A-Z]{4}\d{2}$/.test(n))return n.slice(0,4)+'-'+n.slice(4);return s;}
 function leerBuffer(buf){
   var u8=new Uint8Array(buf);var head=new TextDecoder('latin1').decode(u8.slice(0,4000)).toLowerCase();
@@ -1002,7 +1002,7 @@ function cargarArchivos(files){
   });
 }
 function cargarArchivo(f){cargarArchivos(f?[f]:[]);}
-el('btnPats').onclick=function(){var txt=FLOTA.map(function(p){return p==='VVSL-57'?'VVLS-57':p;}).join(',');
+el('btnPats').onclick=function(){var txt=FLOTA.join(',');
   var ok=function(){msg('✓ Patentes copiadas ('+FLOTA.length+'). Pégalas en <b>Listado de patentes</b> del filtro de MiGPS.','ok');};
   if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(txt).then(ok,function(){prompt('Copia las patentes:',txt);});else prompt('Copia las patentes:',txt);};
 el('btnReset').onclick=function(){PUNTOS=[];RANGOS=[];USANDO_EJEMPLO=false;el('introNote').innerHTML='<b>Sin datos.</b> Carga uno o varios Excel exportados desde MiGPS.';render();msg('Se quitaron todos los datos cargados.','wait');};
