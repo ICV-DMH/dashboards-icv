@@ -2587,9 +2587,15 @@ const IMP = (() => {
     return null;
   }
 
+  // La plantilla oficial REV09 trae todos los títulos en una sola fila (los grupos «EVALUACIÓN…» van arriba);
+  // la v7 y las que exporta la plataforma usan dos filas (título y subtítulo).
+  function filaSubtitulos(sh, h) {
+    return sh.celdas(h, 60).some(([, v]) => CAT.norm(v).startsWith('PROBABILIDAD')) ? h : h + 1;
+  }
+
   function mapearColumnas(sh, h) {
     const col = {};
-    const sub = h + 1;
+    const sub = filaSubtitulos(sh, h);
     for (const [c, val] of sh.celdas(h, 60)) {
       const v = CAT.norm(val);
       if (!v) continue;
@@ -2717,7 +2723,7 @@ const IMP = (() => {
         const lista = cc[1].toUpperCase() === 'CCP' ? actual.ccp : actual.ccm;
         if (!lista.find((x) => x.id === id)) lista.push({ id, texto: cc[3].trim() });
         modo = 'rc';
-      } else if (/^controles?\s+adicionales/i.test(l)) {
+      } else if (/^controles?\s+adici?onales/i.test(l)) {
         modo = 'adic';
       } else if (/^control(es)?\s+(cr[ií]tic\w*\s+)?(preventiv|mitigador)/i.test(l)) {
         modo = 'rc';
@@ -2773,19 +2779,20 @@ const IMP = (() => {
     const h = ubicarEncabezado(shM);
     if (!h) throw new Error('No se encontró el encabezado (PROCESO / TAREA) en la hoja MIPER de ' + nombreArchivo);
     const col = mapearColumnas(shM, h);
+    const d0 = filaSubtitulos(shM, h) + 1; // primera fila de datos
     const faltan = ['tarea', 'peligro', 'categoria', 'riesgo', 'medidas'].filter((k) => !col[k]);
     if (faltan.length) avisos.push('Columnas no encontradas: ' + faltan.join(', '));
     // Las firmas se leen ANTES de propagar celdas combinadas (si no, la etiqueta
     // «REALIZADO POR» se copia hacia abajo y se confunde con el nombre).
-    const fir = firmas(shM, h + 2);
+    const fir = firmas(shM, d0);
     const fin = fir.fila ? fir.fila - 1 : shM.maxR;
-    aplicarCombinadas(shM, h + 2, fin);
+    aplicarCombinadas(shM, d0, fin);
     const meta = metadatos(shM, h);
 
     const tareas = [], filas = [];
     let tareaActual = null;
     const g = (r, k) => (col[k] ? T(shM.get(r, col[k])) : '');
-    for (const r of shM.filas(h + 2, fin)) {
+    for (const r of shM.filas(d0, fin)) {
       const cat = CAT.normCategoria(g(r, 'categoria'));
       const riesgo = g(r, 'riesgo');
       const peligro = g(r, 'peligro');
@@ -2926,13 +2933,16 @@ const MOD = (() => {
         lineas.push(varios ? `${RF.etiqueta(b.rc).replace(' ', '')} ${t}` : t);
       }
     }
-    String(fila.adicionales || '').split('\n').map((x) => x.trim()).filter(Boolean).forEach((x) => lineas.push(x));
+    const adic = String(fila.adicionales || '').split('\n').map((x) => x.trim()).filter(Boolean);
+    if (lineas.length && adic.length && !/^controles?\s+adi/i.test(adic[0])) lineas.push('Controles adicionales:');
+    lineas.push(...adic);
     return lineas.join('\n');
   }
   // Etiqueta de la columna «RIESGO DE FATALIDAD (RF) ASOCIADO» del REV09
   function etiquetaRfAsociado(fila, catalogo) {
     const k = rfDeFila(fila);
-    if (!k) return 'No asociado a RF';
+    // REV09: la columna solo admite un RF en seguridad e higiene; en las demás categorías va NA
+    if (!k) return ['MUSCULO_ESQUELETICO', 'PSICOSOCIAL'].includes(fila.categoria) ? 'NA' : 'No asociado a RF';
     const nom = CAT.nombreRC(catalogo || {}, k) || '';
     return `${RF.etiqueta(k).replace(' ', '')}${nom ? ' – ' + nom : ''}`;
   }
@@ -3651,7 +3661,7 @@ ${h('Heading3', 'heading 3', 20, GRIS, 140, 2)}
    ============================================================ */
 (() => {
   'use strict';
-  const VERSION_APP = '3.10';
+  const VERSION_APP = '3.10.1';
 
   // ---------------- estado ----------------
   const st = {
