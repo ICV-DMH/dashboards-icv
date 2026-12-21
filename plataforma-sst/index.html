@@ -2671,7 +2671,7 @@ const IMP = (() => {
         if (!nombre && !/^FIRMA/i.test(CAT.norm(val)) && !/(REALIZADO|REVISADO|APROBADO) POR/.test(CAT.norm(val))) nombre = val;
       }
       if (nombre) {
-        const partes = nombre.split('\n').map((x) => x.trim()).filter(Boolean);
+        const partes = nombre.split('\n').map((x) => x.trim()).filter(Boolean).filter((x) => { const q = /^fecha\s*:?\s*(.*)$/i.exec(x); if (q && !fecha) fecha = q[1].trim(); return !q; });
         const p = { nombre: partes[0] || '', cargo: partes.slice(1).join(' '), fecha };
         if (!res[tipo].some((x) => x.nombre === p.nombre)) res[tipo].push(p);
       }
@@ -2986,6 +2986,11 @@ const MOD = (() => {
       if (!t.puesto) A(`La tarea «${t.tarea}» no indica puesto de trabajo (cargo).`, { tareaId: t.id });
     }
     const textoAntiguo = { n: 0 };
+    // v3.11: datos del encabezado que el SIGO-F-006 pide y que suelen quedar en blanco
+    if (!m.gerencia || !m.superintendencia) A(`Falta ${[!m.gerencia && 'la gerencia', !m.superintendencia && 'la superintendencia'].filter(Boolean).join(' y ')} en los datos generales.`);
+    if (!['f', 'm', 'nb'].some((k) => Number((m.trabajadores || {})[k]) > 0)) A('Falta la cantidad de trabajadores del proceso por sexo en los datos generales.');
+    const conUno = m.tareas.filter((t) => String(t.cantidad).trim() === '1').length;
+    if (conUno > 5 && conUno >= m.tareas.length * 0.8) A(`${conUno} de ${m.tareas.length} tareas dicen «1» trabajador. Confirma la cantidad real por tarea.`);
     for (const f of m.filas) {
       const ref = { filaId: f.id, tareaId: f.tareaId };
       const nombre = `«${(f.peligro || '(sin peligro)').slice(0, 60)}»`;
@@ -3020,14 +3025,27 @@ const MOD = (() => {
       for (const b of f.rcs || []) {
         if (catalogo && RF.aplica(catalogo, b.rc) === false) A(`${nombre}: usa ${RF.etiqueta(b.rc)}, declarado como no aplicable a la empresa. Confirma la declaración de aplicabilidad o corrige el RF.`, ref);
         const ofi = catalogo && RF.controles(catalogo, b.rc);
-        if (ofi && ofi.fuente === 'libro') {
+        // También contra la hoja CONTROLES del SIGO-F-006 REV09 si aún no está cargado el libro RF
+        if (ofi && (ofi.fuente === 'libro' || (ofi.fuente === 'miper' && ((catalogo.controles || {})[b.rc] || {}).formato === 'REV09'))) {
           const ids = new Set([...ofi.ccp, ...ofi.ccm].map((x) => x.id));
           const malos = [...b.ccp, ...b.ccm].filter((x) => !ids.has(x.id));
-          if (malos.length) A(`${nombre}: ${malos.map((x) => x.id).join(', ')} no existe(n) en el libro ${RF.etiqueta(b.rc)} versión ${ofi.version || '—'}.`, ref);
+          if (malos.length) A(`${nombre}: ${malos.map((x) => x.id).join(', ')} no existe(n) en ${ofi.fuente === 'libro' ? `el libro ${RF.etiqueta(b.rc)} versión ${ofi.version || '—'}` : `los controles vigentes de ${RF.etiqueta(b.rc)} (SIGO-F-006 REV09)`}.`, ref);
           const dif = [...b.ccp, ...b.ccm].filter((x) => { const o = [...ofi.ccp, ...ofi.ccm].find((y) => y.id === x.id); return o && x.texto && CAT.norm(o.texto) !== CAT.norm(x.texto); });
           if (dif.length) { textoAntiguo.n++; }
         }
       }
+      // v3.11: coherencia de la evaluación (avisos; el criterio lo define quien evalúa)
+      const cI = Number(f.c), cR = Number(f.cr);
+      if (f.categoria === 'SEGURIDAD_EMERGENCIA' && cI && cR) {
+        if (cR > cI) A(`${nombre}: la consecuencia sube de ${cI} a ${cR} en el residual. Un control no debería aumentarla: corrige la inherente o la residual.`, ref);
+        else if (cI === 4 && cR < 4) A(`${nombre}: la consecuencia baja de 4 a ${cR} en el residual. Justifica qué control la reduce.`, ref);
+      }
+      const cods = (f.rcs || []).flatMap((b) => [...b.ccp, ...b.ccm]);
+      if (CAT.normNivel(f.nivel) === 'INTOLERABLE' && cods.length === 1) A(`${nombre}: riesgo inherente INTOLERABLE con un solo control crítico (${cods[0].id}).`, ref);
+      if (/^\(?O[123]\b/i.test(String(f.riesgo || '').trim()) && [f.magnitud, f.magnitudR].some((x) => /OTROS AGENTES/.test(CAT.norm(x)))) A(`${nombre}: es un agente químico y usa la escala de «otros agentes físicos». Usa los tramos de agente químico (VRE/LP).`, ref);
+      const jer = CAT.norm(f.jerarquia), txtMed = CAT.norm([f.adicionales, ...cods.map((x) => x.texto)].join(' '));
+      if (/^(SUSTITUCION|ELIMINACION)/.test(jer) && !/(SUSTITU|REEMPLAZ|ELIMIN|CAMBIO DE (EQUIPO|TECNOLOG))/.test(txtMed)) A(`${nombre}: la jerarquía dice ${f.jerarquia}, pero ninguna medida sustituye ni elimina el peligro.`, ref);
+      if (/INGENIERIA/.test(jer) && cods.length && cods.every((x) => /PROTECCION RESPIRATORIA|PROTECCION PERSONAL/.test(CAT.norm(x.texto)))) A(`${nombre}: la jerarquía dice ${f.jerarquia}, pero su único control crítico es protección personal.`, ref);
       if (!f.nivelR) B(`${nombre}: falta la evaluación del riesgo residual.`, ref);
       else {
         const si = CAT.severidad(f.nivel), sr = CAT.severidad(f.nivelR);
@@ -3046,10 +3064,25 @@ const MOD = (() => {
       const f = m.filas.find((x) => x.id === a.filaId);
       B(`«${(f.peligro || '(sin peligro)').slice(0, 60)}»: ${a.tipo === 'cambio' ? 'cambio en obra' : 'condición de terreno'} informada el ${String(a.fecha || '').slice(0, 10).split('-').reverse().join('-')} sin revisar: «${String(a.texto || '').slice(0, 120)}». Revisa la fila y márcala como revisada.`, { filaId: f.id, tareaId: f.tareaId });
     }
+    // v3.11: el mismo peligro evaluado distinto según el equipo
+    const EQ = /\b(OPERACION|DE|DEL|EN|LA|EL|LOS|CON|BAJO|A|CARGADOR|FRONTAL|CAEX|CAMION|EXTRACCION|EXCAVADORA|PALA|BULLDOZER|MOTONIVELADORA|WHEELDOZER|ALJIBE)\b/g;
+    const grupos = new Map();
+    for (const f of m.filas) {
+      if (f.categoria !== 'SEGURIDAD_EMERGENCIA' || !f.p || !f.c) continue;
+      const nz = CAT.norm(f.peligro);
+      const k = (/FATIGA|SOMNOLENCIA/.test(nz) ? 'FATIGA Y SOMNOLENCIA' : nz.replace(EQ, ' ').replace(/[^A-Z0-9]+/g, ' ').trim()) + '|' + (rfDeFila(f) || '');
+      if (!grupos.has(k)) grupos.set(k, []);
+      grupos.get(k).push(f);
+    }
+    for (const g of grupos.values()) {
+      const ev = {};
+      g.forEach((f) => { const k = `${f.p}×${f.c}`; ev[k] = (ev[k] || 0) + 1; });
+      if (Object.keys(ev).length > 1) A(`«${g[0].peligro.replace(/\s+/g, ' ').slice(0, 60)}» y peligros iguales tienen evaluaciones distintas (P×C): ${Object.entries(ev).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} en ${n} fila(s)`).join(', ')}. Unifica el criterio o justifica la diferencia.`, { filaId: g[0].id, tareaId: g[0].tareaId });
+    }
     const cats = new Set(m.filas.map((f) => f.categoria));
     if (m.filas.length && !cats.has('PSICOSOCIAL')) A('No hay filas de riesgo psicosocial (en las MIPER ICV va como riesgo transversal).');
     if (m.filas.length && !cats.has('MUSCULO_ESQUELETICO')) A('No hay filas músculo-esqueléticas.');
-    if (textoAntiguo.n) A(`${textoAntiguo.n} fila(s) tienen controles críticos con un texto distinto al del libro RF vigente (probablemente del formato RC). Ábrelas y usa «Usar textos del libro RF».`);
+    if (textoAntiguo.n) A(`${textoAntiguo.n} fila(s) tienen controles críticos con un nombre distinto al vigente (probablemente del formato RC). Ábrelas y elige los controles de la lista actual.`);
     // DS 44 art. 7 y Guía ISP: higiene, TME y psicosocial se evalúan con su protocolo (aviso, no bloquea)
     if (typeof PROT !== 'undefined') {
       const sinProt = m.filas.filter((f) => f.categoria !== 'SEGURIDAD_EMERGENCIA' && !(f.protocolo && f.protocolo.fecha));
@@ -3656,12 +3689,252 @@ ${h('Heading3', 'heading 3', 20, GRIS, 140, 2)}
 })();
 
 /* ============================================================
+   plantilla.js — v3.11 · Exporta la MIPER dentro de la plantilla oficial
+   SIGO-F-006 REV09 (.xlsm) de Codelco, conservando macros, listas
+   desplegables, fórmulas, portada y anexos.
+   La plantilla NO viene en el código: la carga cada usuario (o se guarda
+   al importar una MIPER REV09) y queda solo en su navegador, en la clave
+   «plantilla» del almacén kv, aparte de los datos y del respaldo.
+   ============================================================ */
+const PLT = (() => {
+  'use strict';
+  const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+  const D0 = 10; // primera fila de datos del REV09
+  const LIMPIA = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g;
+  const parse = (x) => new DOMParser().parseFromString(x, 'application/xml');
+  const texto = (doc) => '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' + new XMLSerializer().serializeToString(doc.documentElement);
+  const ref = (s) => { const m = /^\$?([A-Z]+)\$?(\d+)$/.exec(s); return m ? { l: m[1], c: XL.colToNum(m[1]), r: +m[2] } : null; };
+
+  // Hojas del libro: nombre → ruta dentro del zip
+  async function hojas(z) {
+    const wb = await z.read('xl/workbook.xml'), rels = await z.read('xl/_rels/workbook.xml.rels');
+    if (!wb || !rels) return null;
+    const mapa = {};
+    for (const r of parse(rels).getElementsByTagName('Relationship')) mapa[r.getAttribute('Id')] = r.getAttribute('Target');
+    const out = {};
+    for (const s of parse(wb).getElementsByTagName('sheet')) {
+      const t = mapa[s.getAttribute('r:id')] || '';
+      out[s.getAttribute('name').trim().toUpperCase()] = t.startsWith('/') ? t.slice(1) : 'xl/' + t;
+    }
+    return out;
+  }
+  // ¿El libro es una plantilla SIGO-F-006 REV09 que se puede llenar?
+  async function esPlantilla(buf) {
+    try {
+      const z = await XL.unzip(buf);
+      const h = await hojas(z);
+      return !!(h && h.MIPER && h.PORTADA && h.RIESGOS && h.NIVELES && z.files['xl/vbaProject.bin']);
+    } catch (e) { return false; }
+  }
+
+  function ponerValor(doc, c, v) {
+    while (c.firstChild) c.removeChild(c.firstChild);
+    c.removeAttribute('t');
+    if (v === '' || v == null) return;
+    if (typeof v === 'object') { // fórmula con su valor calculado
+      const f = doc.createElementNS(NS, 'f'); f.textContent = v.f;
+      const x = doc.createElementNS(NS, 'v'); x.textContent = v.v;
+      c.setAttribute('t', 'str'); c.append(f, x); return;
+    }
+    if (typeof v === 'number') { const x = doc.createElementNS(NS, 'v'); x.textContent = String(v); c.append(x); return; }
+    c.setAttribute('t', 'inlineStr');
+    const is = doc.createElementNS(NS, 'is'), t = doc.createElementNS(NS, 't');
+    t.setAttribute('xml:space', 'preserve'); t.textContent = String(v).replace(LIMPIA, '');
+    is.append(t); c.append(is);
+  }
+
+  // Reemplaza las filas D0..fin por n filas nuevas y corre lo que está debajo.
+  // Las columnas desde «fija» (listas de apoyo al costado) no se mueven.
+  function rehacerFilas(doc, { d0, fin, n, fija, celdas, alto }) {
+    const sd = doc.getElementsByTagName('sheetData')[0];
+    const delta = n - (fin - d0 + 1);
+    const nuevoFin = fin + delta;
+    const filas = new Map();
+    let max = 0;
+    for (const r of [...sd.children]) { const k = +r.getAttribute('r'); filas.set(k, r); if (k > max) max = k; }
+    const col = (c) => ref(c.getAttribute('r')).c;
+    const base = filas.get(d0 + 1) || filas.get(d0);
+    const proto = [...base.children].filter((c) => col(c) < fija).map((c) => ({ c: col(c), s: c.getAttribute('s') }));
+    const formulas = {};
+    for (const c of filas.get(d0).children) {
+      const f = c.getElementsByTagName('f')[0];
+      if (f && f.textContent) formulas[col(c)] = f.textContent;
+    }
+    const frag = doc.createDocumentFragment();
+    for (let r = 1; r <= Math.max(max, max + delta); r++) {
+      if (r < d0) { if (filas.has(r)) frag.append(filas.get(r)); continue; }
+      const lado = filas.has(r) ? [...filas.get(r).children].filter((c) => col(c) >= fija).map((c) => c.cloneNode(true)) : [];
+      let fila;
+      if (r <= nuevoFin) {
+        fila = doc.createElementNS(NS, 'row');
+        const vals = celdas(r - d0, r, formulas);
+        for (const p of proto) {
+          const c = doc.createElementNS(NS, 'c');
+          c.setAttribute('r', XL.numToCol(p.c) + r);
+          if (p.s) c.setAttribute('s', p.s);
+          ponerValor(doc, c, vals[p.c]);
+          fila.append(c);
+        }
+        const h = alto && alto(r - d0);
+        if (h) { fila.setAttribute('ht', String(h)); fila.setAttribute('customHeight', '1'); }
+      } else {
+        const o = filas.get(r - delta);
+        if (!o && !lado.length) continue;
+        fila = o ? o.cloneNode(false) : doc.createElementNS(NS, 'row');
+        fila.removeAttribute('spans');
+        if (o) for (const c of o.children) if (col(c) < fija) { const k = c.cloneNode(true); k.setAttribute('r', XL.numToCol(col(c)) + r); fila.append(k); }
+      }
+      fila.setAttribute('r', String(r));
+      lado.forEach((c) => fila.append(c));
+      frag.append(fila);
+    }
+    while (sd.firstChild) sd.removeChild(sd.firstChild);
+    sd.append(frag);
+    // Celdas combinadas
+    const mc = doc.getElementsByTagName('mergeCells')[0];
+    if (mc) {
+      for (const m of [...mc.children]) {
+        const [a, b] = m.getAttribute('ref').split(':').map(ref);
+        if (a.r < d0 || a.c >= fija) continue;
+        if (a.r <= fin) { m.remove(); continue; }
+        m.setAttribute('ref', `${a.l}${a.r + delta}:${b.l}${b.r + delta}`);
+      }
+      mc.setAttribute('count', String(mc.children.length));
+    }
+    // Rangos de listas, formato condicional, filtros y zonas de entrada
+    const mover = (s) => s.replace(/([A-Z]+)(\d+)/g, (x, l, k) => { k = +k; return XL.colToNum(l) >= fija && k < 1048576 && k !== fin ? x : k < fin || k >= 1048576 ? x : l + (k + delta); });
+    for (const tag of ['conditionalFormatting', 'dataValidation', 'protectedRange']) for (const e of doc.getElementsByTagName(tag)) if (e.getAttribute('sqref')) e.setAttribute('sqref', mover(e.getAttribute('sqref')));
+    for (const e of [...doc.getElementsByTagName('*')]) if (e.localName === 'sqref' && e.textContent) e.textContent = mover(e.textContent);
+    const af = doc.getElementsByTagName('autoFilter')[0];
+    if (af) { af.setAttribute('ref', mover(af.getAttribute('ref'))); while (af.firstChild) af.removeChild(af.firstChild); }
+    const dim = doc.getElementsByTagName('dimension')[0];
+    if (dim) dim.remove();
+    for (const v of doc.getElementsByTagName('sheetView')) { v.removeAttribute('topLeftCell'); [...v.children].forEach((x) => { if (x.localName === 'selection') x.remove(); }); }
+    return { delta, nuevoFin, mover };
+  }
+  // Escribe en una celda existente (o la crea en su lugar)
+  function escribir(doc, dir, v) {
+    const p = ref(dir);
+    const fila = [...doc.getElementsByTagName('sheetData')[0].children].find((r) => +r.getAttribute('r') === p.r);
+    if (!fila) return;
+    let c = [...fila.children].find((x) => x.getAttribute('r') === dir);
+    if (!c) {
+      c = doc.createElementNS(NS, 'c'); c.setAttribute('r', dir);
+      fila.insertBefore(c, [...fila.children].find((x) => ref(x.getAttribute('r')).c > p.c) || null);
+    }
+    ponerValor(doc, c, v);
+  }
+  const lineas = (t, ancho) => String(t == null ? '' : t).split('\n').reduce((a, l) => a + Math.max(1, Math.ceil(l.length / ancho)), 0);
+  const num = (v) => { const s = String(v == null ? '' : v).trim(); return /^\d+(\.\d+)?$/.test(s) ? Number(s) : s; };
+  const fechaCL = (f) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(f || ''); return m ? `${m[3]}-${m[2]}-${m[1]}` : String(f || ''); };
+
+  // Filas del Anexo N° 1 (levantamiento de procesos): una por tarea y puesto; dotación por sexo desde el mapa ligado
+  function filasAnexo(m, mapa) {
+    return m.tareas.map((t) => {
+      let lugar = '', cargo = null;
+      if (mapa) {
+        for (const p of mapa.procesos) for (const a of p.actividades) for (const x of a.tareas) if (x.id === t.mapaTareaId) lugar = x.lugar || '';
+        cargo = mapa.cargos.find((c) => c.id === t.mapaCargoId) || null;
+      }
+      return { proceso: t.proceso, puesto: t.puesto, tarea: t.tarea, rut: t.rutinaria !== false, lugar, n: t.cantidad, f: cargo ? cargo.f : '', m: cargo ? cargo.m : '', nb: cargo ? cargo.nb : '' };
+    });
+  }
+
+  async function llenar(buf, m, catalogo, mapa) {
+    const z = await XL.unzip(buf);
+    const h = await hojas(z);
+    if (!h || !h.MIPER) throw new Error('El archivo guardado no es la plantilla SIGO-F-006 REV09.');
+    const cambios = {};
+    // --- MIPER ---
+    const doc = parse(await z.read(h.MIPER));
+    let fin = 0;
+    for (const e of doc.getElementsByTagName('dataValidation')) { const x = /^P10:P(\d+)/.exec(e.getAttribute('sqref') || ''); if (x) fin = +x[1]; }
+    if (!fin) throw new Error('No se reconoce la hoja MIPER de la plantilla (falta la lista de jerarquía en P10). Carga la plantilla SIGO-F-006 REV09 original.');
+    const datos = [];
+    for (const t of m.tareas) for (const f of m.filas) if (f.tareaId === t.id) datos.push({ t, f });
+    if (!datos.length) throw new Error('La matriz no tiene filas para exportar.');
+    const med = datos.map(({ f }) => MOD.textoMedidasRev09(f, catalogo));
+    const ajustar = (formula, r) => formula.replace(/(^|[^A-Z$!:0-9])([A-Z]{1,2})10(?!\d)/g, `$1$2${r}`);
+    const R = rehacerFilas(doc, {
+      d0: D0, fin, n: datos.length, fija: 33,
+      celdas(i, r, F) {
+        const { t, f } = datos[i], seg = f.categoria === 'SEGURIDAD_EMERGENCIA';
+        const niv = (v, c) => (F[c] ? { f: ajustar(F[c], r), v: CAT.normNivel(v) || '' } : CAT.normNivel(v) || '');
+        return {
+          2: t.proceso, 3: t.actividad, 4: t.tarea, 5: t.puesto, 6: num(t.cantidad), 7: f.peligro, 8: f.categoria,
+          9: MOD.etiquetaRfAsociado(f, catalogo), 10: f.riesgo, 11: seg ? num(f.p) : 'NA', 12: seg ? num(f.c) : 'NA',
+          13: seg ? num(MOD.vep(f)) : f.magnitud || '', 14: niv(f.nivel, 14), 15: med[i], 16: f.jerarquia,
+          17: seg ? num(f.pr) : 'NA', 18: seg ? num(f.cr) : 'NA', 19: seg ? num(MOD.vepR(f)) : f.magnitudR || '', 20: niv(f.nivelR, 20), 21: f.responsable,
+        };
+      },
+      alto(i) { const { f } = datos[i]; return Math.min(409, Math.max(62, 15.5 * Math.max(lineas(med[i], 72), lineas(f.peligro, 40), lineas(f.responsable, 34), lineas(datos[i].t.tarea, 24), lineas(f.riesgo, 26)))); },
+    });
+    const W = m.trabajadores || {};
+    escribir(doc, 'B6', `CODELCO DIVISION: ${m.division || ''}`);
+    escribir(doc, 'G6', `GERENCIA: ${m.gerencia || ''}`);
+    escribir(doc, 'N6', `SUPERINTENDENCIA: ${m.superintendencia || ''}`);
+    escribir(doc, 'S7', num(W.f)); escribir(doc, 'T7', num(W.m)); escribir(doc, 'U7', num(W.nb));
+    // Bloque de firmas: título en fin+3 y nombres en fin+5 (fila 404 y 406 cuando los datos llegan a la 401)
+    const fir = (lista) => (lista || []).filter((x) => x.nombre).map((x) => [x.nombre, x.cargo, x.fecha ? 'Fecha: ' + fechaCL(x.fecha) : ''].filter(Boolean).join('\n')).join('\n\n');
+    const FI = m.firmas || {};
+    const tit = R.nuevoFin + 3;
+    escribir(doc, 'B' + (tit - 2), `REVISIÓN ${m.revision}`);
+    escribir(doc, 'B' + (tit + 2), fir(FI.realizado)); escribir(doc, 'E' + (tit + 2), fir(FI.revisado)); escribir(doc, 'H' + (tit + 2), fir(FI.aprobado));
+    cambios[h.MIPER] = texto(doc);
+    // --- PORTADA ---
+    const por = parse(await z.read(h.PORTADA));
+    escribir(por, 'D12', m.nombre);
+    cambios[h.PORTADA] = texto(por);
+    // --- Anexo N° 1 ---
+    const kAnexo = Object.keys(h).find((k) => /^ANEXO/.test(k));
+    if (kAnexo) {
+      const an = parse(await z.read(h[kAnexo]));
+      const lista = filasAnexo(m, mapa);
+      rehacerFilas(an, {
+        d0: 9, fin: 20, n: Math.max(lista.length, 12), fija: 99,
+        celdas(i) { const x = lista[i]; return x ? { 2: x.proceso, 3: x.puesto, 4: x.tarea, 5: x.rut ? 'X' : '', 6: x.rut ? '' : 'X', 7: x.lugar, 8: num(x.n), 9: num(x.f), 10: num(x.m), 11: num(x.nb) } : {}; },
+        alto(i) { const x = lista[i]; return x ? Math.min(200, 15.5 * Math.max(1, lineas(x.proceso, 22), lineas(x.puesto, 22), lineas(x.tarea, 22))) : 15.5; },
+      });
+      escribir(an, 'B2', `ANEXO Nº 1\nLEVANTAMIENTO DE PROCESOS\nCODELCO DIVISIÓN ${m.division || ''}`);
+      escribir(an, 'C4', `DIVISIÓN ${m.division || ''}`);
+      cambios[h[kAnexo]] = texto(an);
+    }
+    // --- libro: rangos con nombre, recálculo al abrir, sin rutas personales ---
+    let wb = await z.read('xl/workbook.xml');
+    wb = wb.replace(/<mc:AlternateContent\b[^>]*>(?:(?!<\/mc:AlternateContent>)[\s\S])*absPath[\s\S]*?<\/mc:AlternateContent>/, '');
+    wb = wb.replace(/(<definedName\b[^>]*>)(MIPER!\$[A-Z]+\$\d+:\$[A-Z]+\$)(\d+)(<\/definedName>)/g, (x, a, b, k, c) => a + b + (+k >= fin ? +k + R.delta : k) + c);
+    wb = wb.replace(/<calcPr\b([^>]*?)\/>/, (x, a) => `<calcPr${a.replace(/\s*fullCalcOnLoad="[^"]*"/, '')} fullCalcOnLoad="1"/>`);
+    if (kAnexo) wb = wb.replace(/<sheet\b[^>]*name="Anexo[^>]*>/i, (x) => x.replace(/\s*state="hidden"/, ''));
+    cambios['xl/workbook.xml'] = wb;
+    // La cadena de cálculo ya no calza con las filas nuevas: Excel la rehace sola
+    cambios['[Content_Types].xml'] = (await z.read('[Content_Types].xml')).replace(/<Override[^>]*calcChain[^>]*\/>/, '');
+    cambios['xl/_rels/workbook.xml.rels'] = (await z.read('xl/_rels/workbook.xml.rels')).replace(/<Relationship\b[^>]*calcChain[^>]*\/>/, '');
+    // Textos de la matriz anterior que ya no usa ninguna hoja: se vacían para que no viajen en el archivo
+    const ssx = await z.read('xl/sharedStrings.xml');
+    if (ssx) {
+      const usados = new Set();
+      for (const ruta of new Set(Object.values(h))) for (const x of (cambios[ruta] || (await z.read(ruta))).matchAll(/<c\b[^>]*\bt="s"[^>]*>\s*<v>(\d+)<\/v>/g)) usados.add(+x[1]);
+      let i = 0;
+      cambios['xl/sharedStrings.xml'] = ssx.replace(/<si>[\s\S]*?<\/si>|<si\/>/g, (x) => (usados.has(i++) ? x : '<si><t/></si>'));
+    }
+    const entradas = [];
+    for (const name of Object.keys(z.files)) {
+      if (name.endsWith('/') || /calcChain\.xml$/.test(name)) continue;
+      entradas.push({ name, data: cambios[name] != null ? cambios[name] : new Uint8Array(await z.readBinary(name)) });
+    }
+    return new Blob([XL.zip(entradas)], { type: 'application/vnd.ms-excel.sheet.macroEnabled.12' });
+  }
+
+  return { esPlantilla, llenar };
+})();
+
+/* ============================================================
    app.js — núcleo de la Plataforma SST ICV-DMH y herramienta MIPER.
    Los módulos IRL e Investigación se registran en window.APP.
    ============================================================ */
 (() => {
   'use strict';
-  const VERSION_APP = '3.10.1';
+  const VERSION_APP = '3.11';
 
   // ---------------- estado ----------------
   const st = {
@@ -4509,9 +4782,9 @@ ${h('Heading3', 'heading 3', 20, GRIS, 140, 2)}
       { k: 'historial', t: 'Historial', n: (m.historial || []).length || null, ok: true, sinNumero: true, ayuda: 'Revisiones anteriores guardadas al abrir cada nueva revisión. Cada una se puede descargar en Excel.' },
     ];
     let acciones = '';
-    if (m.estado === 'borrador') acciones = `<button class="btn" data-a="exportar" data-id="${m.id}">⬇ Excel SIGO-F-006</button><button class="btn prim" data-a="enviar-revision" data-id="${m.id}">Enviar a revisión</button>`;
-    else if (m.estado === 'revision') acciones = `<button class="btn" data-a="exportar" data-id="${m.id}">⬇ Excel SIGO-F-006</button><button class="btn" data-a="devolver" data-id="${m.id}">Devolver a borrador</button><button class="btn prim" data-a="aprobar" data-id="${m.id}">Aprobar</button>`;
-    else acciones = `<button class="btn" data-a="exportar" data-id="${m.id}">⬇ Excel SIGO-F-006</button><button class="btn prim" data-a="nueva-revision" data-id="${m.id}">Nueva revisión</button>`;
+    if (m.estado === 'borrador') acciones = `<button class="btn" data-a="exportar" data-id="${m.id}">⬇ Excel simple</button><button class="btn" data-a="exportar-plantilla" data-id="${m.id}" title="SIGO-F-006 REV09 de Codelco con macros y listas">⬇ Plantilla Codelco</button><button class="btn prim" data-a="enviar-revision" data-id="${m.id}">Enviar a revisión</button>`;
+    else if (m.estado === 'revision') acciones = `<button class="btn" data-a="exportar" data-id="${m.id}">⬇ Excel simple</button><button class="btn" data-a="exportar-plantilla" data-id="${m.id}" title="SIGO-F-006 REV09 de Codelco con macros y listas">⬇ Plantilla Codelco</button><button class="btn" data-a="devolver" data-id="${m.id}">Devolver a borrador</button><button class="btn prim" data-a="aprobar" data-id="${m.id}">Aprobar</button>`;
+    else acciones = `<button class="btn" data-a="exportar" data-id="${m.id}">⬇ Excel simple</button><button class="btn" data-a="exportar-plantilla" data-id="${m.id}" title="SIGO-F-006 REV09 de Codelco con macros y listas">⬇ Plantilla Codelco</button><button class="btn prim" data-a="nueva-revision" data-id="${m.id}">Nueva revisión</button>`;
     let cuerpo = '';
     if (pestana === 'resumen') cuerpo = pResumen(m);
     else if (pestana === 'revision') cuerpo = pRevision(m, val);
@@ -4665,7 +4938,15 @@ ${h('Heading3', 'heading 3', 20, GRIS, 140, 2)}
   function pRevision(m, val) {
     const ed = editable(m);
     const bloq = val.filter((v) => v.nivel === 'bloqueo'), avis = val.filter((v) => v.nivel === 'aviso');
-    const listaVal = (lista) => lista.slice(0, 120).map((v) => `<li class="${v.nivel}"><span class="ic">${v.nivel === 'bloqueo' ? '✕' : '!'}</span><span>${esc(v.msg)}</span>${v.filaId ? `<a data-a="editar-fila" data-id="${m.id}" data-f="${v.filaId}">Ir a la fila</a>` : v.tareaId ? `<a data-a="ver-tarea" data-id="${m.id}" data-t="${v.tareaId}">Ver tarea</a>` : ''}</li>`).join('') + (lista.length > 120 ? `<li class="aviso">… y ${lista.length - 120} más</li>` : '');
+    // v3.11: primero lo general; los hallazgos repetidos se agrupan por tipo
+    const agrupar = (lista) => {
+      const g = new Map();
+      lista.forEach((v) => { const k = v.msg.replace(/^«[\s\S]*?»/, '').replace(/^ y peligros iguales.*/s, ' y peligros iguales').replace(/\(CC[PM]\d+\)/g, '').replace(/ — .*/, ''); if (!g.has(k)) g.set(k, []); g.get(k).push(v); });
+      const orden = [...g.values()].sort((a, b) => !!a[0].filaId - !!b[0].filaId || a.length - b.length);
+      const sueltos = orden.filter((x) => x.length <= 5).flat();
+      return (sueltos.length ? `<ul class="lista-val">${listaVal(sueltos)}</ul>` : '') + orden.filter((x) => x.length > 5).map((x) => `<details class="mp-det"><summary><b>${x.length} filas</b> ${esc(x[0].msg.replace(/^«[\s\S]*?»:?\s*/, ''))}</summary><ul class="lista-val">${listaVal(x)}</ul></details>`).join('');
+    };
+    const listaVal = (lista) => lista.slice(0, 400).map((v) => `<li class="${v.nivel}"><span class="ic">${v.nivel === 'bloqueo' ? '✕' : '!'}</span><span>${esc(v.msg)}</span>${v.filaId ? `<a data-a="editar-fila" data-id="${m.id}" data-f="${v.filaId}">Ir a la fila</a>` : v.tareaId ? `<a data-a="ver-tarea" data-id="${m.id}" data-t="${v.tareaId}">Ver tarea</a>` : ''}</li>`).join('') + (lista.length > 120 ? `<li class="aviso">… y ${lista.length - 120} más</li>` : '');
     const firmaGrupo = (k, titulo) => {
       const lista = m.firmas[k] || [];
       return `<div><h3>${titulo}</h3>${lista.map((p, i) => `<div class="rejilla r3" style="margin-bottom:6px">
@@ -4678,8 +4959,8 @@ ${h('Heading3', 'heading 3', 20, GRIS, 140, 2)}
     return `<div class="rejilla r2">
       <div class="tarjeta"><h2>Antes de aprobar</h2>
         <p class="muted peq">La matriz solo se puede aprobar sin bloqueos. Los avisos no impiden aprobar, pero conviene revisarlos. Los nombres de «Realizado / Revisado / Aprobado por» son texto escrito: no autentican a las personas.</p>
-        ${bloq.length ? `<h3>${bloq.length} bloqueo(s)</h3><ul class="lista-val">${listaVal(bloq)}</ul>` : '<div class="aviso-barra info">✓ Sin bloqueos. La matriz está lista para enviar a revisión y aprobar.</div>'}
-        ${avis.length ? `<h3>${avis.length} aviso(s)</h3><ul class="lista-val">${listaVal(avis)}</ul>` : ''}
+        ${bloq.length ? `<h3>${bloq.length} bloqueo(s)</h3>${agrupar(bloq)}` : '<div class="aviso-barra info">✓ Sin bloqueos. La matriz está lista para enviar a revisión y aprobar.</div>'}
+        ${avis.length ? `<h3>${avis.length} aviso(s)</h3>${agrupar(avis)}` : ''}
       </div>
       <div>
         <div class="tarjeta"><h2>Firmas</h2>${firmaGrupo('realizado', 'Realizado por')}${firmaGrupo('revisado', 'Revisado por')}${firmaGrupo('aprobado', 'Aprobado por')}</div>
@@ -5131,7 +5412,8 @@ ${h('Heading3', 'heading 3', 20, GRIS, 140, 2)}
         ${vAutoResp()}
         <div class="tarjeta"><h2>Tu nombre</h2><p class="muted peq">Se escribe en el historial de revisiones, aprobaciones y entregas. Es un nombre escrito: no autentica a la persona ni equivale a firma electrónica.</p>
           <div class="rejilla r2"><div class="campo"><label>Nombre</label><input data-usuario="nombre" value="${esc(st.usuario.nombre)}" autocomplete="name"></div><div class="campo"><label>Cargo</label><input data-usuario="cargo" value="${esc(st.usuario.cargo)}" autocomplete="organization-title"></div></div>
-          <label class="chk" style="margin-top:10px"><input type="checkbox" data-pref="vistaPrevia" ${st.usuario.vistaPrevia === false ? '' : 'checked'}> Revisar el Excel y el Word en pantalla antes de descargarlos</label></div>
+          <label class="chk" style="margin-top:10px"><input type="checkbox" data-pref="vistaPrevia" ${st.usuario.vistaPrevia === false ? '' : 'checked'}> Revisar el Excel y el Word en pantalla antes de descargarlos</label>
+          <p class="peq" style="margin:10px 0 0"><button class="btn chico" data-a="cambiar-plantilla">Cargar o cambiar la plantilla SIGO-F-006 REV09 (.xlsm)</button></p></div>
         <div class="tarjeta"><h2>Exportar MIPER</h2><p class="peq">Consolidado de todas las matrices en una sola tabla, listo para el Power BI de MIPER.</p><button class="btn" data-a="consolidado" ${st.matrices.length ? '' : 'disabled'}>⬇ Consolidado para Power BI (.xlsx)</button>${st.matrices.length ? '' : '<p class="muted peq">Sin MIPER cargadas.</p>'}</div>
         <div class="tarjeta"><h2>Borrar datos de este navegador</h2><p class="peq">Elimina MIPER, catálogo, IRL con entregas y nómina, e investigaciones. Descarga un respaldo antes.</p><button class="btn peligro" data-a="borrar-todo">Borrar todos los datos</button></div>
       </div>`;
@@ -5252,6 +5534,36 @@ ${h('Heading3', 'heading 3', 20, GRIS, 140, 2)}
     }
     return out;
   }
+  // v3.11: plantilla oficial SIGO-F-006 REV09 (.xlsm). Queda solo en este navegador, fuera de los datos y del respaldo
+  const guardarPlantilla = (buf, nombre) => DB.escribir('plantilla', { nombre, guardada: new Date().toISOString(), buf });
+  async function cargarPlantilla() {
+    const [f] = await elegirArchivos('.xlsm', false);
+    if (!f) return null;
+    const buf = await f.arrayBuffer();
+    if (!(await PLT.esPlantilla(buf))) { toast('Ese archivo no es la plantilla SIGO-F-006 REV09 (.xlsm) de Codelco.', 5000); return null; }
+    await guardarPlantilla(buf, f.name);
+    toast('Plantilla guardada en este navegador.');
+    return DB.leer('plantilla');
+  }
+  async function exportarPlantilla(m) {
+    let p = await DB.leer('plantilla');
+    if (!p) {
+      const r = await modal({
+        titulo: 'Falta la plantilla de Codelco',
+        html: '<p>Elige una vez el archivo <b>SIGO-F-006 REV09 (.xlsm)</b>, vacío o con una MIPER ya hecha. Se usa solo su formato: la matriz que descargues lleva los datos de esta MIPER.</p><p class="peq muted">Queda guardada en este navegador. No se sube a internet ni va en el respaldo.</p>',
+        botones: [{ texto: 'Cancelar', valor: null }, { texto: 'Elegir plantilla', clase: 'prim', valor: 'si' }],
+      });
+      if (!r) return;
+      p = await cargarPlantilla();
+      if (!p) return;
+    }
+    try {
+      const blob = await PLT.llenar(p.buf, m, st.catalogo, (st.mapas || []).find((x) => x.id === m.mapaId));
+      await descargar(blob, nombreArchivo(`SIGO-F-006 MIPER ${m.nombre} Rev ${m.revision}${m.estado !== 'aprobada' ? ' BORRADOR' : ''}.xlsm`));
+      if (m.filas.length > 200) toast('Descargada. Ojo: la macro de Codelco para elegir varios controles funciona solo hasta la fila 209; más abajo se escriben a mano.', 7000);
+    } catch (e) { console.error(e); await modal({ titulo: 'No se pudo llenar la plantilla', html: `<p>${esc(e.message)}</p>`, botones: [{ texto: 'Cerrar', clase: 'prim', valor: true }] }); }
+  }
+
   async function importarArchivos(files, opts = {}) {
     files = (await expandirZips(files)).filter((f) => /\.(xlsm|xlsx)$/i.test(f.name));
     if (!files.length) { if (!opts.silencioso) toast('Elige archivos .xlsm / .xlsx (formato SIGO-F-006) o el .zip descargado de SharePoint.', 4500); return []; }
@@ -5268,6 +5580,7 @@ ${h('Heading3', 'heading 3', 20, GRIS, 140, 2)}
         const buf = await file.arrayBuffer();
         const r = await IMP.importarLibro(buf, file.name);
         const cambiosCat = CAT.fusionar(st.catalogo, r.catalogo, file.name);
+        if (/\.xlsm$/i.test(file.name) && !(await DB.leer('plantilla')) && (await PLT.esPlantilla(buf))) await guardarPlantilla(buf, file.name);
         const previa = st.matrices.find((m) => m.origen && m.origen.archivo === file.name);
         let accion = 'nueva';
         if (previa) {
@@ -5463,6 +5776,8 @@ ${h('Heading3', 'heading 3', 20, GRIS, 140, 2)}
         toast(`Revisión ${m.revision} abierta en borrador.`);
         break;
       }
+      case 'exportar-plantilla': await exportarPlantilla(m); break;
+      case 'cambiar-plantilla': await cargarPlantilla(); break;
       case 'exportar': descargar(EXP.libroMiper(m, st.catalogo), nombreArchivo(`SIGO-F-006 MIPER ${m.nombre} Rev ${m.revision}${m.estado !== 'aprobada' ? ' BORRADOR' : ''}.xlsx`)); break;
       case 'exportar-hist': {
         const h = m.historial[+ds.i];
