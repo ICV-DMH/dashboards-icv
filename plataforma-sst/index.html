@@ -3934,7 +3934,7 @@ const PLT = (() => {
    ============================================================ */
 (() => {
   'use strict';
-  const VERSION_APP = '3.11';
+  const VERSION_APP = '3.11.1';
 
   // ---------------- estado ----------------
   const st = {
@@ -5545,12 +5545,21 @@ const PLT = (() => {
     toast('Plantilla guardada en este navegador.');
     return DB.leer('plantilla');
   }
+  // Desde la Biblioteca ICV: solo si es otra que la guardada
+  async function plantillaDesde(file, firma) {
+    const p = await DB.leer('plantilla');
+    if (p && p.firma === firma) return false;
+    const buf = await file.arrayBuffer();
+    if (!(await PLT.esPlantilla(buf))) return false;
+    await DB.escribir('plantilla', { nombre: file.name, guardada: new Date().toISOString(), buf, firma });
+    return true;
+  }
   async function exportarPlantilla(m) {
     let p = await DB.leer('plantilla');
     if (!p) {
       const r = await modal({
         titulo: 'Falta la plantilla de Codelco',
-        html: '<p>Elige una vez el archivo <b>SIGO-F-006 REV09 (.xlsm)</b>, vacío o con una MIPER ya hecha. Se usa solo su formato: la matriz que descargues lleva los datos de esta MIPER.</p><p class="peq muted">Queda guardada en este navegador. No se sube a internet ni va en el respaldo.</p>',
+        html: '<p>Elige una vez el archivo <b>SIGO-F-006 REV09 (.xlsm)</b>, vacío o con una MIPER ya hecha. Se usa solo su formato: la matriz que descargues lleva los datos de esta MIPER.</p><p class="peq muted">Está en SharePoint, en Biblioteca Plataforma SST › 01 Documentos Codelco. Si conectas la Biblioteca ICV, se carga sola. Queda guardada en este navegador y no va en el respaldo.</p>',
         botones: [{ texto: 'Cancelar', valor: null }, { texto: 'Elegir plantilla', clase: 'prim', valor: 'si' }],
       });
       if (!r) return;
@@ -5992,6 +6001,7 @@ const PLT = (() => {
 
   // ---------------- API para módulos ----------------
   const APP = {
+    plantillaDesde,
     VERSION_APP, st, guardar, render, ir, ruta, esc, $, $$, fmtFecha, nivelBadge, estadoChip, toast, avisarError, descargar, modal, confirmar, pedirTexto,
     nombreArchivo, hoyISO, usuarioTxt, elegirArchivos, matriz, editable, avisoRespaldo, abrirEditorFila, pasos, icono, HERR,
     vBienvenidaMiper, chipGuardado, asociarEtiquetas, pref, fmtTam, tamanos,
@@ -10234,7 +10244,7 @@ const BIB = (() => {
   const RX_OBSOLETO = /obsolet|antigu|hist[oó]ric|derogad|reemplazad/i;
   const RX_DATOS = /^\s*0?3\b|datos/i;
   const NOMBRE_DATOS = '03 Datos plataforma';
-  const TIPOS = { rf: 'Libro o guía RF', lineaBase: 'Línea base RF', miper: 'MIPER SIGO-F-006', datos: 'Trabajo del equipo', otro: 'No se lee', obsoleto: 'Obsoleto' };
+  const TIPOS = { rf: 'Libro o guía RF', lineaBase: 'Línea base RF', miper: 'MIPER SIGO-F-006', datos: 'Trabajo del equipo', plantilla: 'Plantilla Codelco', otro: 'No se lee', obsoleto: 'Obsoleto' };
 
   const B = {
     cfg: { handle: null, nombre: '', leidos: {}, vistos: {}, ultimaRevision: null },
@@ -10268,6 +10278,7 @@ const BIB = (() => {
     if (/\.json$/i.test(nombre)) return RX_RESP.test(nombre) ? 'datos' : 'otro';
     if (/\.pdf$/i.test(nombre)) return /SIGO-ECC-003|SIGO-G-012|SALVAN VIDAS|RIESGOS? DE FATALIDAD|\bRF[\s_-]?\d{1,2}\b|\bLIBRO\b/i.test(nombre) ? 'rf' : 'otro';
     if (/\.xls[xm]$/i.test(nombre)) {
+      if (/^PLANTILLA\b.*SIGO-F-006.*\.xlsm$/i.test(nombre)) return 'plantilla'; // v3.11.1: formato oficial vacío
       if (/L[IÍ]NEA[\s_-]*BASE|\bLB[\s_-]/i.test(nombre)) return 'lineaBase';
       if (/MIPER|SIGO-F-006/i.test(nombre) && !/REGISTRO|DIFUSI|\bDIF\b|MAPA DE PROCESOS|SIGO-F-011/i.test(nombre)) return 'miper';
     }
@@ -10300,6 +10311,9 @@ const BIB = (() => {
     const pendientes = leibles.filter((a) => !leidos[a.ruta] || leidos[a.ruta].firma !== a.firma).map((a) => Object.assign(a, { nuevo: !leidos[a.ruta] }));
     const equipo = archivos.filter((a) => a.tipo === 'datos').map((a) => Object.assign(a, { autor: autorDe(a.nombre) }));
     B.esc = { archivos, pendientes, equipo, otros: archivos.filter((a) => a.tipo === 'otro'), obsoletos: archivos.filter((a) => a.tipo === 'obsoleto'), fecha: Date.now(), truncado };
+    // La plantilla SIGO-F-006 de la biblioteca queda lista para exportar, sin que cada persona la busque
+    const pl = archivos.filter((a) => a.tipo === 'plantilla').sort((a, b) => b.mod - a.mod)[0];
+    if (pl) { try { await A.plantillaDesde(await pl.fh.getFile(), pl.firma); } catch (e) { console.warn('Plantilla de la biblioteca:', e); } }
     B.cfg.ultimaRevision = new Date().toISOString();
     await grabarCfg();
     return B.esc;
