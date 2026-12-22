@@ -3064,6 +3064,25 @@ const MOD = (() => {
       const f = m.filas.find((x) => x.id === a.filaId);
       B(`«${(f.peligro || '(sin peligro)').slice(0, 60)}»: ${a.tipo === 'cambio' ? 'cambio en obra' : 'condición de terreno'} informada el ${String(a.fecha || '').slice(0, 10).split('-').reverse().join('-')} sin revisar: «${String(a.texto || '').slice(0, 120)}». Revisa la fila y márcala como revisada.`, { filaId: f.id, tareaId: f.tareaId });
     }
+    // v3.12: responsable de otro equipo (fila copiada de otra tarea)
+    const EQUIPO = [['pala o excavadora', /\b(PALA|EXCAVADORA)\b/], ['aljibe', /\bALJ[IV]?BE\b/], ['bulldozer', /\bBULLDOZER\b/], ['cargador frontal', /\bCARGADOR\b/], ['camión de extracción', /\b(CAEX|CAMION EXTRACCION|CAMION DE EXTRACCION)\b/]];
+    const equipoDe = (x) => EQUIPO.filter(([, re]) => re.test(x)).map(([k]) => k);
+    const porTarea = new Map(m.tareas.map((t) => [t.id, t]));
+    for (const f of m.filas) {
+      const propio = equipoDe(CAT.norm((porTarea.get(f.tareaId) || {}).puesto || ''));
+      const ops = CAT.norm(f.responsable || '').split(/\n/).filter((l) => /OPERADOR/.test(l)).flatMap(equipoDe);
+      if (propio.length === 1 && ops.length && !ops.includes(propio[0])) A(`«${(f.peligro || '').replace(/\s+/g, ' ').slice(0, 60)}»: el responsable es operador de ${ops[0]}, pero la tarea es de ${propio[0]}. Parece copiado de otra tarea.`, { filaId: f.id, tareaId: f.tareaId });
+    }
+    // v3.12: numeración de tareas repetida o faltante
+    const numT = new Map(); const sinNum = [];
+    for (const t of m.tareas) {
+      const q = /^\s*(\d+(?:\.\d+)+)\.?-?\s*(.+)$/s.exec(t.tarea || '');
+      if (!q) { sinNum.push(t); continue; }
+      if (!numT.has(q[1])) numT.set(q[1], new Map());
+      numT.get(q[1]).set(CAT.norm(q[2]), t);
+    }
+    for (const [k, v] of numT) if (v.size > 1) A(`El número ${k} está en ${v.size} tareas distintas: ${[...v.values()].map((t) => `«${t.tarea.replace(/\s+/g, ' ').slice(0, 50)}»`).join(' y ')}.`, { tareaId: [...v.values()][1].id });
+    if (numT.size > 3) for (const t of sinNum) if (!/^TODAS/.test(CAT.norm(t.tarea))) A(`La tarea «${t.tarea.slice(0, 60)}» no tiene número y las demás sí. Si es la misma tarea de otra fila, usa el mismo nombre.`, { tareaId: t.id });
     // v3.11: el mismo peligro evaluado distinto según el equipo
     const EQ = /\b(OPERACION|DE|DEL|EN|LA|EL|LOS|CON|BAJO|A|CARGADOR|FRONTAL|CAEX|CAMION|EXTRACCION|EXCAVADORA|PALA|BULLDOZER|MOTONIVELADORA|WHEELDOZER|ALJIBE)\b/g;
     const grupos = new Map();
@@ -3934,7 +3953,7 @@ const PLT = (() => {
    ============================================================ */
 (() => {
   'use strict';
-  const VERSION_APP = '3.11.1';
+  const VERSION_APP = '3.12';
 
   // ---------------- estado ----------------
   const st = {
