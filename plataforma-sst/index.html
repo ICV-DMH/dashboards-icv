@@ -1187,18 +1187,18 @@ const XL = (() => {
     const dosDate = (((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate()) & 0xffff;
     for (const e of entries) {
       const name = enc.encode(e.name);
-      const data = typeof e.data === 'string' ? enc.encode(e.data) : e.data;
-      const crc = crc32(data);
+      const orig = typeof e.data === 'string' ? enc.encode(e.data) : e.data;
+      const crc = crc32(orig), data = e.comp || orig, met = e.comp ? 8 : 0;
       const lh = new DataView(new ArrayBuffer(30));
       lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true);
-      lh.setUint16(8, 0, true); lh.setUint16(10, dosTime, true); lh.setUint16(12, dosDate, true);
-      lh.setUint32(14, crc, true); lh.setUint32(18, data.length, true); lh.setUint32(22, data.length, true);
+      lh.setUint16(8, met, true); lh.setUint16(10, dosTime, true); lh.setUint16(12, dosDate, true);
+      lh.setUint32(14, crc, true); lh.setUint32(18, data.length, true); lh.setUint32(22, orig.length, true);
       lh.setUint16(26, name.length, true); lh.setUint16(28, 0, true);
       parts.push(new Uint8Array(lh.buffer), name, data);
       const ch = new DataView(new ArrayBuffer(46));
       ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true); ch.setUint16(8, 0x0800, true);
-      ch.setUint16(10, 0, true); ch.setUint16(12, dosTime, true); ch.setUint16(14, dosDate, true);
-      ch.setUint32(16, crc, true); ch.setUint32(20, data.length, true); ch.setUint32(24, data.length, true);
+      ch.setUint16(10, met, true); ch.setUint16(12, dosTime, true); ch.setUint16(14, dosDate, true);
+      ch.setUint32(16, crc, true); ch.setUint32(20, data.length, true); ch.setUint32(24, orig.length, true);
       ch.setUint16(28, name.length, true); ch.setUint16(30, 0, true); ch.setUint16(32, 0, true);
       ch.setUint16(34, 0, true); ch.setUint16(36, 0, true); ch.setUint32(38, 0, true); ch.setUint32(42, offset, true);
       central.push(new Uint8Array(ch.buffer), name);
@@ -1211,6 +1211,25 @@ const XL = (() => {
     return new Blob([...parts, ...central, new Uint8Array(end.buffer)], {
       type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     });
+  }
+
+  // v3.13: zip comprimido para libros grandes (una MIPER de miles de filas pesaba 12 MB sin comprimir)
+  async function zipComprimido(entries) {
+    if (typeof CompressionStream === 'undefined') return zip(entries);
+    const enc = new TextEncoder();
+    const out = [];
+    for (const e of entries) {
+      const data = typeof e.data === 'string' ? enc.encode(e.data) : e.data;
+      let comp = null;
+      if (data.length > 512) {
+        try {
+          comp = new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer());
+          if (comp.length >= data.length) comp = null;
+        } catch (err) { comp = null; }
+      }
+      out.push({ name: e.name, data, comp });
+    }
+    return zip(out);
   }
 
   // ---------- escritor de libro ----------
@@ -1424,7 +1443,7 @@ ${sheets.map((s, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.open
     return d.toISOString().slice(0, 10);
   }
 
-  return { colToNum, numToCol, unzip, readWorkbook, writeWorkbook, newSheet, serialToISO, crc32, zip };
+  return { colToNum, numToCol, unzip, zipComprimido, readWorkbook, writeWorkbook, newSheet, serialToISO, crc32, zip };
 })();
 
 /* ============================================================
@@ -2737,6 +2756,7 @@ const IMP = (() => {
   function nombreDesdeArchivo(nombre) {
     return String(nombre)
       .replace(/\.(xlsm|xlsx|xls)$/i, '')
+      .replace(/_+/g, ' ')
       .replace(/SIGO-F-006/gi, '')
       .replace(/\bMIPER\b/gi, '')
       .replace(/\bv\.?\s?7\b/gi, '')
@@ -3073,6 +3093,22 @@ const MOD = (() => {
       const ops = CAT.norm(f.responsable || '').split(/\n/).filter((l) => /OPERADOR/.test(l)).flatMap(equipoDe);
       if (propio.length === 1 && ops.length && !ops.includes(propio[0])) A(`«${(f.peligro || '').replace(/\s+/g, ' ').slice(0, 60)}»: el responsable es operador de ${ops[0]}, pero la tarea es de ${propio[0]}. Parece copiado de otra tarea.`, { filaId: f.id, tareaId: f.tareaId });
     }
+    // v3.13: mismo cargo escrito de varias formas, cantidad que no es número y filas repetidas
+    const porGrupo = new Map();
+    cargos(m).forEach((c) => { if (!porGrupo.has(c.grupo)) porGrupo.set(c.grupo, []); porGrupo.get(c.grupo).push(c); });
+    for (const g of porGrupo.values()) {
+      if (new Set(g.map((c) => CAT.norm(c.nombre))).size > 1) A(`El cargo «${g[0].sugerido}» está escrito de ${g.length} formas: ${g.map((c) => `«${c.nombre}» (${c.n})`).join(', ')}. El IRL las toma como cargos distintos: usa «Unificar cargos» en Tareas y peligros.`);
+    }
+    const malN = m.tareas.filter((t) => String(t.cantidad || '').trim() && !/^\d+$/.test(String(t.cantidad).trim()) && !/^TOD[AO]S/.test(CAT.norm(t.cantidad)));
+    if (malN.length) A(`${malN.length} tarea(s) tienen una cantidad de trabajadores que no es un número (${[...new Set(malN.map((t) => `«${t.cantidad}»`))].slice(0, 4).join(', ')}).`, { tareaId: malN[0].id });
+    const sinN = m.tareas.filter((t) => !String(t.cantidad || '').trim());
+    if (sinN.length) A(`${sinN.length} de ${m.tareas.length} tareas no tienen cantidad de trabajadores.`, { tareaId: sinN[0].id });
+    const vistas = new Set();
+    for (const f of m.filas) {
+      const t = porTarea.get(f.tareaId) || {};
+      const k = JSON.stringify([t.proceso, t.actividad, t.tarea, t.puesto, f.peligro, f.categoria, f.riesgo, f.p, f.c, f.magnitud, f.rcs, f.adicionales, f.jerarquia, f.pr, f.cr, f.magnitudR, f.responsable]);
+      if (vistas.has(k)) A(`«${(f.peligro || '(sin peligro)').replace(/\s+/g, ' ').slice(0, 60)}»: fila repetida, igual a otra de la misma tarea.`, { filaId: f.id, tareaId: f.tareaId }); else vistas.add(k);
+    }
     // v3.12: numeración de tareas repetida o faltante
     const numT = new Map(); const sinNum = [];
     for (const t of m.tareas) {
@@ -3180,6 +3216,49 @@ const MOD = (() => {
     return (ult && ult.fecha) || m.aprobadaEn || m.creada;
   }
 
+  // ---------- v3.13: cargos y procesos en matrices grandes ----------
+  const claveProceso = (p) => CAT.norm(p).replace(/\s+/g, ' ').trim();
+  const lineasCargo = (s) => String(s || '').split(/\n|;/).map((x) => x.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  // ¿Difieren en una sola letra (agregada, quitada o cambiada)?
+  function casiIgual(a, b) {
+    if (a === b) return true;
+    if (Math.abs(a.length - b.length) > 1 || Math.min(a.length, b.length) < 6) return false;
+    let i = 0;
+    while (i < a.length && a[i] === b[i]) i++;
+    return a.slice(i + 1) === b.slice(i + 1) || a.slice(i) === b.slice(i + 1) || a.slice(i + 1) === b.slice(i);
+  }
+  // Escrituras de cada cargo: [{ nombre, n, grupo, sugerido }]. Solo propone: quien decide es la persona.
+  function cargos(m) {
+    const cuenta = new Map();
+    m.tareas.forEach((t) => lineasCargo(t.puesto).forEach((x) => cuenta.set(x, (cuenta.get(x) || 0) + 1)));
+    const lista = [...cuenta.entries()].map(([nombre, n]) => ({ nombre, n })).sort((a, b) => b.n - a.n || a.nombre.localeCompare(b.nombre, 'es'));
+    const base = (x) => CAT.norm(x).replace(/\b(DE|DEL|EN|LA|EL)\b/g, ' ').replace(/S\b/g, '').replace(/\s+/g, ' ').trim();
+    const grupos = [];
+    for (const c of lista) {
+      const k = base(c.nombre);
+      let g = grupos.find((x) => casiIgual(x.k, k));
+      if (!g) { g = { k, items: [] }; grupos.push(g); }
+      g.items.push(c);
+    }
+    for (const g of grupos) {
+      // la escritura más usada; si la misma existe con tildes, esa
+      const tildes = (x) => (x.normalize('NFD').match(/[\u0300-\u036f]/g) || []).length;
+      const top = g.items.filter((x) => CAT.norm(x.nombre) === CAT.norm(g.items[0].nombre)).sort((a, b) => tildes(b.nombre) - tildes(a.nombre) || b.n - a.n)[0];
+      g.items.forEach((x) => { x.sugerido = top.nombre; });
+    }
+    return grupos.flatMap((g, i) => g.items.map((x) => ({ ...x, grupo: i })));
+  }
+  function renombrarCargos(m, mapa) {
+    let n = 0;
+    for (const t of m.tareas) {
+      const l = lineasCargo(t.puesto);
+      if (!l.some((x) => mapa.has(x) && mapa.get(x) !== x)) continue;
+      t.puesto = [...new Set(l.map((x) => mapa.get(x) || x))].join('\n');
+      n++;
+    }
+    return n;
+  }
+
   // ---------- biblioteca y sugerencias (sin IA) ----------
   const STOP = new Set('de la el los las del y en con por para a al o u un una se que su sus sin sobre bajo entre hacia desde ante tras mediante segun durante equipo equipos trabajo trabajos tarea tareas realizar realizacion uso'.split(' '));
   function tokens(s) {
@@ -3252,7 +3331,7 @@ const MOD = (() => {
 
   return {
     uid, clone, recalcular, vep, vepR, textoMedidas, textoMedidasRev09, etiquetaRfAsociado, rfDeFila, contarMedidas, validar, siguienteRevision, nuevaRevision, cambiarEstado,
-    resumen, diasDesde, fechaUltimaRevision, sugerencias, claveFila, copiarFila, filaVacia, matrizVacia, tokens,
+    resumen, diasDesde, fechaUltimaRevision, sugerencias, claveFila, claveProceso, lineasCargo, cargos, renombrarCargos, copiarFila, filaVacia, matrizVacia, tokens,
   };
 })();
 
@@ -3941,7 +4020,7 @@ const PLT = (() => {
       if (name.endsWith('/') || /calcChain\.xml$/.test(name)) continue;
       entradas.push({ name, data: cambios[name] != null ? cambios[name] : new Uint8Array(await z.readBinary(name)) });
     }
-    return new Blob([XL.zip(entradas)], { type: 'application/vnd.ms-excel.sheet.macroEnabled.12' });
+    return new Blob([await XL.zipComprimido(entradas)], { type: 'application/vnd.ms-excel.sheet.macroEnabled.12' });
   }
 
   return { esPlantilla, llenar };
@@ -3953,7 +4032,7 @@ const PLT = (() => {
    ============================================================ */
 (() => {
   'use strict';
-  const VERSION_APP = '3.12';
+  const VERSION_APP = '3.13';
 
   // ---------------- estado ----------------
   const st = {
@@ -3962,7 +4041,7 @@ const PLT = (() => {
     usuario: { nombre: '', cargo: '' },
     ultimoRespaldo: null,
     abiertas: new Set(), // tareas desplegadas
-    filtros: { texto: '', cat: '', nivel: '', rc: '', soloAlertas: false },
+    filtros: { texto: '', cat: '', nivel: '', rc: '', proc: '', soloAlertas: false },
     bib: { texto: '', cat: '', rc: '', nivel: '', area: '', pagina: 0 },
     edit: null, // edición de fila en curso
     irl: { puestos: [] }, // módulo IRL
@@ -4846,20 +4925,42 @@ const PLT = (() => {
     const rcs = CAT.listaRC(st.catalogo);
     const porTarea = new Map(m.tareas.map((t) => [t.id, []]));
     m.filas.forEach((f) => { if (porTarea.has(f.tareaId)) porTarea.get(f.tareaId).push(f); });
+    // v3.13: matrices con varios procesos (p. ej. Mantención): filtro por proceso y portada por proceso si hay muchas tareas
+    const procs = new Map();
+    m.tareas.forEach((t) => {
+      const k = MOD.claveProceso(t.proceso);
+      if (!procs.has(k)) procs.set(k, { k, nombre: String(t.proceso || '(sin proceso)').replace(/\s+/g, ' ').trim(), tareas: 0, filas: [] });
+      const g = procs.get(k); g.tareas++; g.filas.push(...(porTarea.get(t.id) || []));
+    });
+    const proc = procs.has(F.proc) ? F.proc : '';
+    const portada = !proc && !hayFiltro && procs.size > 1 && m.tareas.length > 150;
     let html = `<div class="buscador">
+        ${procs.size > 1 ? `<select data-filtro="proc" aria-label="Proceso"><option value="">Todos los procesos</option>${[...procs.values()].map((g) => `<option value="${esc(g.k)}" ${proc === g.k ? 'selected' : ''}>${esc(g.nombre)}</option>`).join('')}</select>` : ''}
         <input type="search" placeholder="Buscar en tareas, peligros, medidas, responsables…" value="${esc(F.texto)}" data-filtro="texto">
         <select data-filtro="cat"><option value="">Todas las categorías</option>${CAT.CATEGORIAS.map((c) => `<option value="${c}" ${F.cat === c ? 'selected' : ''}>${CAT.CAT_LABEL[c]}</option>`).join('')}</select>
         <select data-filtro="nivel"><option value="">Cualquier nivel</option><option value="4" ${F.nivel === '4' ? 'selected' : ''}>Intolerable / nivel 4</option><option value="3" ${F.nivel === '3' ? 'selected' : ''}>Importante o más</option><option value="2" ${F.nivel === '2' ? 'selected' : ''}>Moderado o más</option></select>
         <select data-filtro="rc"><option value="">Todos los RF</option>${rcs.map((x) => `<option value="${x}" ${F.rc === x ? 'selected' : ''}>${esc(RF.etiqueta(x))} ${esc(CAT.nombreRC(st.catalogo, x).slice(0, 40))}</option>`).join('')}</select>
-        <button class="btn chico" data-a="expandir" data-id="${m.id}">Desplegar todo</button><button class="btn chico" data-a="contraer">Contraer</button>
+        ${portada ? '' : `<button class="btn chico" data-a="expandir" data-id="${m.id}">Desplegar todo</button><button class="btn chico" data-a="contraer">Contraer</button>`}
+        ${ed && m.tareas.length ? `<button class="btn chico" data-a="unificar-cargos" data-id="${m.id}">Unificar cargos</button>` : ''}
         ${ed && st.mapas.length ? `<button class="btn" data-a="tareas-del-mapa" data-id="${m.id}">${icono('mapa')}Tareas del mapa</button>` : ''}
         ${ed ? `<button class="btn prim" data-a="nueva-tarea" data-id="${m.id}">＋ Tarea</button>` : ''}
       </div>${typeof MAP !== 'undefined' ? MAP.avisoMatriz(m) : ''}`;
     if (!m.tareas.length) {
       return html + `<div class="tarjeta vacio"><b>La matriz no tiene tareas</b>${ed ? (st.mapas.length ? 'Trae las tareas desde el mapa de procesos (proceso, actividad, tarea, cargo y cantidad de trabajadores) o agrega una a mano. Después te sugerimos peligros desde nuestras MIPER.<br><br><button class="btn prim" data-a="tareas-del-mapa" data-id="' + m.id + '">' + icono('mapa') + 'Traer tareas del mapa</button> <button class="btn" data-a="nueva-tarea" data-id="' + m.id + '">＋ Agregar tarea a mano</button>' : 'Lo ordenado es partir por el <a href="#/mapas">mapa de procesos</a> (SIGO-F-011) y traer de ahí las tareas. También puedes agregar la primera tarea a mano; después te sugerimos peligros desde nuestras MIPER.<br><br><a class="btn prim" href="#/mapas">' + icono('mapa') + 'Ir a mapas de procesos</a> <button class="btn" data-a="nueva-tarea" data-id="' + m.id + '">＋ Agregar tarea a mano</button>') : ''}</div>`;
     }
+    if (portada) {
+      const peorDe = (fs, k) => fs.reduce((a, f) => (CAT.severidad(f[k]) > CAT.severidad(a) ? f[k] : a), '');
+      return html + `<p class="muted peq" style="margin:0 2px 8px">Matriz con ${procs.size} procesos. Elige uno para ver sus tareas, o busca en todos.</p>` + [...procs.values()].map((g) => {
+        const rf = [...new Set(g.filas.flatMap((f) => [CAT.rcDeCodigo(f.riesgo), ...(f.rcs || []).map((b) => b.rc)]).filter((x) => x && /^RF\d{2}$/.test(x)))].sort();
+        const a = peorDe(g.filas, 'nivel'), b = peorDe(g.filas, 'nivelR');
+        return `<div class="tarea"><div class="cab" data-a="ver-proceso" data-k="${esc(g.k)}" role="button" tabindex="0"><span class="flecha">▶</span>
+          <div class="tit"><b>${esc(g.nombre)}</b><small>${g.tareas} ${g.tareas === 1 ? 'tarea' : 'tareas'} · ${g.filas.length} ${g.filas.length === 1 ? 'fila' : 'filas'}</small></div>
+          <div class="mini">${rf.map((x) => `<span class="chip rc">${esc(RF.etiqueta(x))}</span>`).join('')}${a ? nivelBadge(a) : ''}${b ? '<span class="muted peq">→</span>' + nivelBadge(b) : ''}</div></div></div>`;
+      }).join('');
+    }
     let mostradas = 0;
     for (const t of m.tareas) {
+      if (proc && MOD.claveProceso(t.proceso) !== proc) continue;
       const todas = porTarea.get(t.id) || [];
       const filas = hayFiltro ? todas.filter((f) => filtraFila(f, t)) : todas;
       if (hayFiltro && !filas.length) continue;
@@ -5322,13 +5423,14 @@ const PLT = (() => {
     const uniq = (k) => (sm ? sm[k] : [...new Set(st.matrices.flatMap((x) => x.tareas.map((y) => y[k])).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es')).slice(0, 200));
     const dl = (id, vals) => `<datalist id="${id}">${vals.map((v) => `<option value="${esc(v)}">`).join('')}</datalist>`;
     const prev = m.tareas[m.tareas.length - 1] || {};
+    const verPuesto = (x) => MOD.lineasCargo(x).join('; ');
     const r = await modal({
       titulo: nueva ? 'Nueva tarea' : 'Editar tarea',
       html: `<div class="rejilla" style="gap:10px">
         <div class="campo"><label>Proceso</label><input data-campo-modal="proceso" list="dl-proc" value="${esc(t.proceso || (nueva ? prev.proceso || '' : ''))}"></div>
         <div class="campo"><label>Actividad / trabajo</label><input data-campo-modal="actividad" list="dl-act" value="${esc(t.actividad || (nueva ? prev.actividad || '' : ''))}"></div>
         <div class="campo"><label>Tarea *</label><input data-campo-modal="tarea" ${sm ? 'list="dl-tar"' : ''} value="${esc(t.tarea)}" placeholder="Ej.: Trabajos en pendientes pronunciadas"></div>
-        <div class="rejilla r2"><div class="campo"><label>Puesto de trabajo (cargo)</label><input data-campo-modal="puesto" list="dl-pue" value="${esc(t.puesto || (nueva ? prev.puesto || '' : ''))}"></div>
+        <div class="rejilla r2"><div class="campo"><label>Puesto de trabajo (cargo)</label><input data-campo-modal="puesto" list="dl-pue" value="${esc(verPuesto(t.puesto || (nueva ? prev.puesto || '' : '')))}"><span class="ayuda">Si son varios cargos, sepáralos con punto y coma.</span></div>
         <div class="campo"><label>Cantidad de trabajadores</label><input data-campo-modal="cantidad" type="number" min="0" value="${esc(t.cantidad || (nueva ? prev.cantidad || '' : ''))}"></div></div>
         <label class="chk"><input type="checkbox" data-campo-modal="noRutinaria" ${t.rutinaria === false ? 'checked' : ''}> Tarea no rutinaria (ocasional, de emergencia o especial)</label>
         <p class="muted peq" style="margin:0">${sm ? `Las sugerencias vienen del mapa de procesos ${esc(sm.origen)}.` : 'Las sugerencias vienen de las MIPER cargadas. Para que sean ordenadas, crea el <a href="#/mapas">mapa de procesos</a>.'}</p>
@@ -5336,8 +5438,9 @@ const PLT = (() => {
       botones: [{ texto: 'Cancelar', valor: null }, { texto: nueva ? 'Agregar tarea' : 'Guardar', clase: 'prim', valor: 'datos', validar: (d) => (!d.tarea.trim() ? { campo: 'tarea', msg: 'Falta «Tarea»: es obligatoria.' } : null) }],
     });
     if (!r) return;
-    Object.assign(t, { proceso: r.proceso.trim(), actividad: r.actividad.trim(), tarea: r.tarea.trim(), puesto: r.puesto.trim(), cantidad: r.cantidad, rutinaria: !r.noRutinaria });
+    Object.assign(t, { proceso: r.proceso.trim(), actividad: r.actividad.trim(), tarea: r.tarea.trim(), puesto: r.puesto === verPuesto(t.puesto) ? t.puesto : MOD.lineasCargo(r.puesto).join('\n'), cantidad: r.cantidad, rutinaria: !r.noRutinaria });
     if (nueva) m.tareas.push(t);
+    if (nueva && m.tareas.length > 150) st.filtros.proc = MOD.claveProceso(t.proceso);
     st.abiertas.add(t.id);
     m.actualizada = new Date().toISOString();
     guardar();
@@ -5346,6 +5449,24 @@ const PLT = (() => {
       const tieneOtras = st.matrices.some((x) => x.filas.length);
       if (tieneOtras) abrirSugerencias(m, t.id);
     }
+  }
+
+  // v3.13: el mismo cargo escrito de varias formas se deja con un solo nombre
+  async function unificarCargos(m) {
+    const lista = MOD.cargos(m);
+    const varios = lista.filter((c) => c.nombre !== c.sugerido).length;
+    const r = await modal({
+      titulo: 'Unificar cargos', ancho: true,
+      html: `<p class="peq muted" style="margin-top:0">${lista.length} escrituras de cargo en la matriz. ${varios ? `En ${varios} se propone el nombre más usado (marcadas).` : 'No hay escrituras parecidas.'} Corrige lo que corresponda: se cambia en todas las tareas.</p>
+        <table class="t"><thead><tr><th>Como está escrito</th><th class="num">Tareas</th><th>Debe decir</th></tr></thead><tbody>${lista.map((c, i) => `<tr><td${c.nombre !== c.sugerido ? ' style="box-shadow:inset 4px 0 0 #E0A100;font-weight:600"' : ''}>${esc(c.nombre)}</td><td class="num">${c.n}</td><td><input data-campo-modal="c${i}" value="${esc(c.sugerido)}" aria-label="Debe decir: ${esc(c.nombre)}" style="width:100%"></td></tr>`).join('')}</tbody></table>`,
+      botones: [{ texto: 'Cancelar', valor: null }, { texto: 'Aplicar', clase: 'prim', valor: 'datos' }],
+    });
+    if (!r) return;
+    const mapa = new Map(lista.map((c, i) => [c.nombre, String(r['c' + i] || '').replace(/\s+/g, ' ').trim() || c.nombre]));
+    const n = MOD.renombrarCargos(m, mapa);
+    if (n) { m.actualizada = new Date().toISOString(); guardar(); }
+    render();
+    toast(n ? `Cargos corregidos en ${n} tareas.` : 'No había cambios que aplicar.');
   }
 
   // ---------------- biblioteca ----------------
@@ -5684,9 +5805,11 @@ const PLT = (() => {
         break;
       }
       case 'ver-tarea': st.abiertas.add(ds.t); ir(`m/${m.id}/matriz`); break;
-      case 'expandir': m.tareas.forEach((t) => st.abiertas.add(t.id)); render(); break;
+      case 'expandir': m.tareas.forEach((t) => { if (!st.filtros.proc || MOD.claveProceso(t.proceso) === st.filtros.proc) st.abiertas.add(t.id); }); render(); break;
+      case 'ver-proceso': st.filtros.proc = ds.k; render(); scrollTo(0, 0); break;
+      case 'unificar-cargos': await unificarCargos(m); break;
       case 'contraer': st.abiertas.clear(); render(); break;
-      case 'limpiar-filtros': st.filtros = { texto: '', cat: '', nivel: '', rc: '' }; render(); break;
+      case 'limpiar-filtros': st.filtros = { texto: '', cat: '', nivel: '', rc: '', proc: '' }; render(); break;
       case 'nueva-tarea': editarTarea(m, null); break;
       case 'editar-tarea': editarTarea(m, m.tareas.find((t) => t.id === ds.t)); break;
       case 'mover-tarea': {
